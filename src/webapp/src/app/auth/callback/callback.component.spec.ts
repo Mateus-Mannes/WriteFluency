@@ -67,7 +67,6 @@ describe('CallbackComponent', () => {
     expect(authSessionStoreSpy.refreshSession).toHaveBeenCalled();
     expect(guestProgressTransferSpy.resolveSuccessfulLogin).toHaveBeenCalledWith(
       'direct',
-      false,
       'social-user',
     );
     expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/user');

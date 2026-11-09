@@ -8,9 +8,8 @@ export type GuestLoginModalDismissReason = 'continue_as_guest' | 'backdrop';
 
 export interface BeginExerciseContext {
   isFirstTimeUser: boolean;
-  audioEndedBeforeBegin: boolean;
+  audioCompletedBeforeBegin: boolean;
   guestBeginAttemptCount: number | null;
-  guestLoginModalShownBeforeStart: boolean;
 }
 
 export interface GuestLoginModalDecision {

@@ -12,6 +12,8 @@ namespace WriteFluency.Propositions;
 public class PropositionService
 {
     private const int FreeCatalogExerciseLimit = 18;
+    private const string RecommendationAlgorithmVersion = "next-exercise-v1";
+    private const string DifferentFromSourceTopicMode = "different_from_source";
     private static readonly TimeSpan AudioPresignedUrlLifetime = TimeSpan.FromHours(8);
     private const string AccessGranted = "granted";
     private const string AccessProRequired = "pro_required";
@@ -38,6 +40,17 @@ public class PropositionService
         string? NewsUrl,
         string AudioFileId,
         string Text);
+
+    private sealed record RecommendationCandidateRow(
+        int Id,
+        string Title,
+        SubjectEnum Topic,
+        ComplexityEnum Level,
+        DateTime PublishedOn,
+        string? ImageFileId,
+        int AudioDurationSeconds,
+        string NewsUrl,
+        int RankingScore);
 
     public PropositionService(
         IAppDbContext context, 
@@ -419,6 +432,197 @@ public class PropositionService
             filter.PageNumber,
             filter.PageSize
         );
+    }
+
+    public async Task<NextExerciseRecommendationDto> GetNextExerciseRecommendationAsync(
+        NextExerciseRecommendationRequestDto request,
+        bool isPro,
+        CancellationToken cancellationToken = default)
+    {
+        var generatedAtUtc = DateTimeOffset.UtcNow;
+        var sourceCompletion = request.RecentCompletions[0];
+        var sourceExerciseId = sourceCompletion.ExerciseId;
+        var source = await _context.Propositions
+            .Where(proposition => proposition.Id == sourceExerciseId)
+            .Select(proposition => new
+            {
+                proposition.Id,
+                proposition.SubjectId,
+                proposition.ComplexityId,
+                proposition.AudioDurationSeconds
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (source is null)
+        {
+            return EmptyRecommendation(
+                generatedAtUtc,
+                sourceExerciseId,
+                "source_unavailable");
+        }
+
+        var distinctRecentCompletions = request.RecentCompletions
+            .DistinctBy(completion => completion.ExerciseId)
+            .ToArray();
+        var recentExerciseIds = distinctRecentCompletions
+            .Select(completion => completion.ExerciseId)
+            .ToArray();
+        var recentLevels = await _context.Propositions
+            .Where(proposition => recentExerciseIds.Contains(proposition.Id))
+            .Select(proposition => new { proposition.Id, proposition.ComplexityId })
+            .ToDictionaryAsync(proposition => proposition.Id, cancellationToken);
+
+        var strongCompletionsAtCurrentLevel = distinctRecentCompletions
+            .Where(completion =>
+                recentLevels.TryGetValue(completion.ExerciseId, out var level)
+                && level.ComplexityId == source.ComplexityId)
+            .Take(2)
+            .ToArray();
+        var shouldPromote = sourceCompletion.AccuracyPercentage > 0.90
+            && source.ComplexityId < ComplexityEnum.Advanced
+            && strongCompletionsAtCurrentLevel.Length == 2
+            && strongCompletionsAtCurrentLevel.All(completion => completion.AccuracyPercentage > 0.90);
+
+        var targetLevel = shouldPromote
+            ? (ComplexityEnum)((int)source.ComplexityId + 1)
+            : source.ComplexityId;
+        var excludedExerciseIds = request.ExcludedExerciseIds
+            .Concat(recentExerciseIds)
+            .Append(sourceExerciseId)
+            .Distinct()
+            .ToArray();
+        var freeExerciseIds = await GetFreeExerciseIdsAsync(cancellationToken);
+        var recencyCutoff = generatedAtUtc.UtcDateTime.AddDays(-30);
+
+        IQueryable<Proposition> candidates = _context.Propositions
+            .Where(proposition => !excludedExerciseIds.Contains(proposition.Id));
+
+        if (!isPro)
+        {
+            candidates = candidates.Where(proposition => freeExerciseIds.Contains(proposition.Id));
+        }
+
+        if (string.Equals(request.TopicMode, DifferentFromSourceTopicMode, StringComparison.Ordinal))
+        {
+            candidates = candidates.Where(proposition => proposition.SubjectId != source.SubjectId);
+        }
+
+        if (shouldPromote)
+        {
+            var hasTargetLevelCandidate = await candidates
+                .AnyAsync(proposition => proposition.ComplexityId == targetLevel, cancellationToken);
+            candidates = hasTargetLevelCandidate
+                ? candidates.Where(proposition => proposition.ComplexityId == targetLevel)
+                : candidates.Where(proposition => proposition.ComplexityId == source.ComplexityId);
+            if (!hasTargetLevelCandidate)
+            {
+                targetLevel = source.ComplexityId;
+            }
+        }
+        else if (sourceCompletion.AccuracyPercentage < 0.65)
+        {
+            candidates = candidates.Where(proposition => proposition.ComplexityId <= source.ComplexityId);
+        }
+        else
+        {
+            candidates = candidates.Where(proposition => proposition.ComplexityId == source.ComplexityId);
+        }
+
+        var candidateCount = await candidates.CountAsync(cancellationToken);
+        if (candidateCount == 0)
+        {
+            return EmptyRecommendation(
+                generatedAtUtc,
+                sourceExerciseId,
+                "no_accessible_candidate");
+        }
+
+        var recommendation = await candidates
+            .OrderByDescending(proposition =>
+                (proposition.ComplexityId == targetLevel ? 50 : 0)
+                + (proposition.SubjectId == source.SubjectId ? 30 : 0)
+                + (proposition.AudioDurationSeconds <= source.AudioDurationSeconds ? 15 : 0)
+                + (proposition.CreatedAt >= recencyCutoff ? 5 : 0))
+            .ThenByDescending(proposition => proposition.ComplexityId == targetLevel)
+            .ThenByDescending(proposition => proposition.CreatedAt)
+            .ThenByDescending(proposition => proposition.Id)
+            .Select(proposition => new RecommendationCandidateRow(
+                proposition.Id,
+                proposition.Title,
+                proposition.SubjectId,
+                proposition.ComplexityId,
+                proposition.PublishedOn,
+                proposition.ImageFileId,
+                proposition.AudioDurationSeconds,
+                proposition.NewsInfo.Url,
+                (proposition.ComplexityId == targetLevel ? 50 : 0)
+                + (proposition.SubjectId == source.SubjectId ? 30 : 0)
+                + (proposition.AudioDurationSeconds <= source.AudioDurationSeconds ? 15 : 0)
+                + (proposition.CreatedAt >= recencyCutoff ? 5 : 0)))
+            .FirstAsync(cancellationToken);
+
+        var freeExerciseIdSet = freeExerciseIds.ToHashSet();
+        var reasonCode = GetRecommendationReasonCode(
+            source.ComplexityId,
+            source.SubjectId,
+            recommendation.Level,
+            recommendation.Topic);
+
+        return new NextExerciseRecommendationDto(
+            Guid.NewGuid(),
+            RecommendationAlgorithmVersion,
+            generatedAtUtc,
+            sourceExerciseId,
+            reasonCode,
+            recommendation.RankingScore,
+            candidateCount,
+            new ExerciseListItemDto(
+                recommendation.Id,
+                recommendation.Title,
+                recommendation.Topic,
+                recommendation.Level,
+                recommendation.PublishedOn,
+                recommendation.ImageFileId,
+                recommendation.AudioDurationSeconds,
+                recommendation.NewsUrl,
+                RequiresPro: !freeExerciseIdSet.Contains(recommendation.Id)));
+    }
+
+    private static NextExerciseRecommendationDto EmptyRecommendation(
+        DateTimeOffset generatedAtUtc,
+        int sourceExerciseId,
+        string reasonCode) =>
+        new(
+            Guid.NewGuid(),
+            RecommendationAlgorithmVersion,
+            generatedAtUtc,
+            sourceExerciseId,
+            reasonCode,
+            RankingScore: null,
+            CandidateCount: 0,
+            Recommendation: null);
+
+    private static string GetRecommendationReasonCode(
+        ComplexityEnum sourceLevel,
+        SubjectEnum sourceTopic,
+        ComplexityEnum recommendationLevel,
+        SubjectEnum recommendationTopic)
+    {
+        if (recommendationLevel > sourceLevel)
+        {
+            return recommendationTopic == sourceTopic
+                ? "level_up_same_topic"
+                : "level_up_new_topic";
+        }
+
+        if (recommendationLevel == sourceLevel)
+        {
+            return recommendationTopic == sourceTopic
+                ? "same_level_same_topic"
+                : "same_level_new_topic";
+        }
+
+        return "fallback_unseen";
     }
 
     private async Task<bool> IsInFreeCatalogWindowAsync(

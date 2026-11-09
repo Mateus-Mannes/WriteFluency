@@ -3,6 +3,7 @@ using StackExchange.Redis;
 using WriteFluency.Users.WebApi.Authentication;
 using WriteFluency.Users.WebApi.Billing;
 using WriteFluency.Users.WebApi.Configuration;
+using WriteFluency.Users.WebApi.PracticeReminders;
 using WriteFluency.Users.WebApi.Support;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,6 +23,10 @@ builder.AddRedisClient(
 builder.Services.AddOpenApi();
 builder.Services.AddSwaggerGen();
 builder.Services.AddUsersPersistence(builder.Configuration, builder.Environment.IsProduction());
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddHostedService<PracticeReminderDispatcher>();
+}
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -92,6 +97,12 @@ app.Use(async (context, next) =>
         return;
     }
 
+    if (IsPracticeReminderOneClickUnsubscribe(context.Request))
+    {
+        await next();
+        return;
+    }
+
     if (IsRequestFromAllowedOrigin(context.Request, allowedOriginSet))
     {
         await next();
@@ -109,6 +120,7 @@ app.UseAuthorization();
 usersApi.MapAuthEndpoints();
 usersApi.MapBillingEndpoints();
 usersApi.MapSupportRequestEndpoints();
+usersApi.MapPracticeReminderEndpoints();
 app.MapDefaultEndpoints();
 
 app.Run();
@@ -130,6 +142,14 @@ static bool IsStripeWebhookRequest(HttpRequest request)
 {
     return HttpMethods.IsPost(request.Method)
         && request.Path.Equals("/users/billing/stripe-webhook", StringComparison.OrdinalIgnoreCase);
+}
+
+static bool IsPracticeReminderOneClickUnsubscribe(HttpRequest request)
+{
+    return HttpMethods.IsPost(request.Method)
+        && request.Path.Equals(
+            "/users/email-preferences/practice-reminders/unsubscribe",
+            StringComparison.OrdinalIgnoreCase);
 }
 
 static bool IsRequestFromAllowedOrigin(HttpRequest request, HashSet<string> allowedOrigins)

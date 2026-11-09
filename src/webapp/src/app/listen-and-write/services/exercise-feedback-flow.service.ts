@@ -11,12 +11,20 @@ export interface FeedbackSubmissionContext {
   exerciseId: number | null;
 }
 
+export interface PostCompletionLeaveOptions {
+  offerPracticeReminder: boolean;
+}
+
 @Injectable()
 export class ExerciseFeedbackFlowService {
   readonly isModalOpen = signal<boolean>(false);
+  readonly isReminderModalOpen = signal<boolean>(false);
 
   private pendingLeaveAction: (() => void) | null = null;
   private pendingRouteLeaveResolver: ((allow: boolean) => void) | null = null;
+  private authenticatedCompletionEligible = false;
+  private reminderPromptHandled = false;
+  private bypassNextRouteLeave = false;
 
   constructor(
     private readonly authSessionStore: AuthSessionStore,
@@ -31,9 +39,39 @@ export class ExerciseFeedbackFlowService {
     }
 
     this.pendingLeaveAction = null;
+    this.isReminderModalOpen.set(false);
   }
 
-  canDeactivateFromRoute(exerciseState: models.ExerciseState): boolean | Promise<boolean> {
+  resetPostCompletionFlow(): void {
+    this.reminderPromptHandled = false;
+    this.bypassNextRouteLeave = false;
+    this.isReminderModalOpen.set(false);
+  }
+
+  setAuthenticatedCompletionEligibility(eligible: boolean): void {
+    this.authenticatedCompletionEligible = eligible;
+  }
+
+  canDeactivateFromRoute(
+    exerciseState: models.ExerciseState,
+    options: PostCompletionLeaveOptions,
+  ): boolean | Promise<boolean> {
+    if (this.bypassNextRouteLeave) {
+      this.bypassNextRouteLeave = false;
+      return true;
+    }
+
+    if (this.isReminderModalOpen()) {
+      return false;
+    }
+
+    if (this.shouldPromptReminderOnLeave(exerciseState, options)) {
+      this.isReminderModalOpen.set(true);
+      return new Promise<boolean>((resolve) => {
+        this.pendingRouteLeaveResolver = resolve;
+      });
+    }
+
     if (!this.shouldPromptFeedbackOnLeave(exerciseState)) {
       return true;
     }
@@ -47,7 +85,21 @@ export class ExerciseFeedbackFlowService {
     });
   }
 
-  attemptLeaveResults(exerciseState: models.ExerciseState, action: () => void): void {
+  attemptLeaveResults(
+    exerciseState: models.ExerciseState,
+    options: PostCompletionLeaveOptions,
+    action: () => void,
+  ): void {
+    if (this.isReminderModalOpen()) {
+      return;
+    }
+
+    if (this.shouldPromptReminderOnLeave(exerciseState, options)) {
+      this.pendingLeaveAction = action;
+      this.isReminderModalOpen.set(true);
+      return;
+    }
+
     if (!this.shouldPromptFeedbackOnLeave(exerciseState)) {
       action();
       return;
@@ -59,6 +111,24 @@ export class ExerciseFeedbackFlowService {
     }
 
     this.pendingLeaveAction = action;
+  }
+
+  continueAfterReminder(): void {
+    this.isReminderModalOpen.set(false);
+    this.reminderPromptHandled = true;
+
+    if (this.shouldPromptFeedbackOnLeave('results') && this.openModalIfEligible()) {
+      return;
+    }
+
+    this.continuePendingLeaveFlow(true);
+  }
+
+  cancelPendingLeaveAndStay(): void {
+    this.isReminderModalOpen.set(false);
+    this.reminderPromptHandled = true;
+    this.bypassNextRouteLeave = true;
+    this.continuePendingLeaveFlow(false);
   }
 
   onDismissed(reason: 'not_now' | 'close'): void {
@@ -126,7 +196,21 @@ export class ExerciseFeedbackFlowService {
   }
 
   private shouldPromptFeedbackOnLeave(exerciseState: models.ExerciseState): boolean {
+    if (this.authSessionStore.isAuthenticated() && !this.authenticatedCompletionEligible) {
+      return false;
+    }
+
     return exerciseState === 'results' && this.feedbackService.shouldShowPrompt();
+  }
+
+  private shouldPromptReminderOnLeave(
+    exerciseState: models.ExerciseState,
+    options: PostCompletionLeaveOptions,
+  ): boolean {
+    return exerciseState === 'results'
+      && options.offerPracticeReminder
+      && !this.reminderPromptHandled
+      && !this.isReminderModalOpen();
   }
 
   private openModalIfEligible(): boolean {

@@ -1,0 +1,60 @@
+<section class="next-exercise-panel" role="dialog" aria-modal="true" aria-labelledby="next-practice-title">
+  <p class="next-exercise-kicker">Keep your streak going</p>
+  <h2 id="next-practice-title">Plan tomorrow’s practice</h2>
+  <p class="next-exercise-intro">
+    One short exercise a day is a great way to improve. Choose a time and we’ll email you with an exercise picked for you.
+  </p>
+
+  <label class="next-exercise-time-label" for="next-practice-time">What time works for you?</label>
+  <input
+    id="next-practice-time"
+    class="next-exercise-time"
+    type="time"
+    step="300"
+    [value]="selectedTime()"
+    (input)="updateSelectedTime($event)">
+  <p class="next-exercise-time-zone">Tomorrow in your local time ({{ timeZone }}).</p>
+
+  @if (recommendation(); as recommendationResponse) {
+    @if (recommendationResponse.recommendation; as recommendedExercise) {
+      <div class="next-exercise-recommendation">
+        <span class="next-exercise-recommendation-label">Your next exercise</span>
+        <strong>{{ recommendedExercise.title || 'A personalized listening exercise' }}</strong>
+        <span>{{ recommendedExercise.topic }} · {{ recommendedExercise.level }} · {{ formatDuration(recommendedExercise.audioDurationSeconds) }}</span>
+      </div>
+    }
+  } @else if (isLoading()) {
+    <p class="next-exercise-loading" aria-live="polite">Finding the right exercise for tomorrow…</p>
+  }
+
+  @if (reminderStatusMessage() && reminderState() === 'error') {
+    <p class="next-exercise-status next-exercise-status--error" role="alert">{{ reminderStatusMessage() }}</p>
+  }
+
+  <div class="next-exercise-actions">
+    <button
+      type="button"
+      class="next-exercise-primary text-body"
+      id="exercise-remind-tomorrow"
+      [disabled]="!recommendation() || reminderState() === 'scheduling' || reminderState() === 'scheduled' || reminderState() === 'cancelling'"
+      (click)="schedule()">
+      {{ reminderState() === 'scheduling' ? 'Setting reminder…' : reminderState() === 'scheduled' ? 'Reminder already scheduled' : 'Remind me tomorrow' }}
+    </button>
+    <button
+      type="button"
+      class="next-exercise-secondary text-body"
+      id="exercise-practice-now"
+      [disabled]="!recommendation() || reminderState() === 'scheduling'"
+      (click)="practiceNow.emit()">
+      Practice now instead
+    </button>
+    <button
+      type="button"
+      class="next-exercise-link text-body"
+      id="exercise-leave-without-reminder"
+      [disabled]="reminderState() === 'scheduling'"
+      (click)="leaveWithoutReminder.emit()">
+      Leave without a reminder
+    </button>
+  </div>
+</section>

@@ -98,6 +98,16 @@ describe('ExerciseTourService', () => {
     expect(shepherdMock.complete).toHaveBeenCalled();
   }));
 
+  it('should not show Skip on the desktop final step', fakeAsync(() => {
+    service.startTour();
+    tick(51);
+
+    const addedSteps = shepherdMock.addSteps.calls.mostRecent().args[0] as Array<any>;
+    const finalStep = addedSteps.find((step) => step.id === 'final');
+
+    expect(finalStep.buttons.map((button: any) => button.text)).not.toContain('Skip');
+  }));
+
   it('should invoke mobile watch video callback from final tour step', fakeAsync(() => {
     const watchVideoSpy = jasmine.createSpy('watchVideoSpy');
     service.startMobileTour({ onWatchTutorialVideo: watchVideoSpy });
@@ -110,5 +120,15 @@ describe('ExerciseTourService', () => {
 
     expect(watchVideoSpy).toHaveBeenCalled();
     expect(shepherdMock.complete).toHaveBeenCalled();
+  }));
+
+  it('should not show Skip on the mobile final step', fakeAsync(() => {
+    service.startMobileTour();
+    tick(51);
+
+    const addedSteps = shepherdMock.addSteps.calls.mostRecent().args[0] as Array<any>;
+    const finalStep = addedSteps.find((step) => step.id === 'video-mobile');
+
+    expect(finalStep.buttons.map((button: any) => button.text)).not.toContain('Skip');
   }));
 });

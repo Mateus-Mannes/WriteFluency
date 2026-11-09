@@ -9,9 +9,8 @@
  */
 import { Proposition } from './proposition';
 
+
 export interface ProRequiredResultDto {
-    access?: 'pro_required' | string;
+    access?: string | null;
     metadata?: Proposition;
-}
-export namespace ProRequiredResultDto {
 }

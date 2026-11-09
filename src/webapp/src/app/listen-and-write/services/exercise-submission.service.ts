@@ -196,7 +196,7 @@ export class ExerciseSubmissionService {
     }
 
     const currentTime = audioState.currentTime ?? 0;
-    return currentTime >= Math.max(0, duration! - constants.submitAudioRemainingToleranceSeconds);
+    return currentTime >= Math.max(0, duration! - constants.audioCompletionToleranceSeconds);
   }
 
   private getMinimumWordsForSubmit(originalWordCount: number | null | undefined): number {

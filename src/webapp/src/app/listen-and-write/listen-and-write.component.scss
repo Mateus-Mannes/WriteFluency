@@ -1,5 +1,17 @@
 @use '../../styles/variables' as vars;
 
+.post-completion-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10020;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(3px);
+}
+
 $results-desktop-height: 600px;
 
 // Background gradient for the entire page
@@ -478,7 +490,7 @@ $results-desktop-height: 600px;
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         gap: 0.75rem;
         margin-top: 1rem;
         justify-self: stretch;
@@ -487,7 +499,7 @@ $results-desktop-height: 600px;
     }
 
     .exercise-results-actions.exercise-results-actions--no-cta {
-        justify-content: flex-start;
+        justify-content: flex-end;
     }
 
     .exercise-login-cta {
@@ -521,6 +533,12 @@ $results-desktop-height: 600px;
         box-shadow: 0 4px 12px rgba(58, 125, 255, 0.2);
     }
 
+    .exercise-results-secondary-actions {
+        display: flex;
+        gap: 0.6rem;
+        margin-left: auto;
+    }
+
     .final-action-btn {
         background: linear-gradient(135deg, vars.$color-primary 0%, vars.$color-primary-dark 100%);
         color: #fff;
@@ -535,6 +553,14 @@ $results-desktop-height: 600px;
         cursor: pointer;
         position: relative;
         overflow: hidden;
+    }
+
+    .final-action-btn--secondary {
+        padding: 0.62em 1.1em;
+        border: 1px solid rgba(58, 125, 255, 0.28);
+        color: vars.$color-primary-dark;
+        background: rgba(255, 255, 255, 0.8);
+        box-shadow: none;
     }
 
     .final-action-btn::before {
@@ -626,6 +652,7 @@ $results-desktop-height: 600px;
             min-height: 3.25rem;
             margin-top: 0;
         }
+
     }
 
     .exercise-results-container.exercise-results-container--with-review {
@@ -773,6 +800,11 @@ $results-desktop-height: 600px;
             justify-self: stretch;
             flex-direction: column;
             align-items: stretch;
+            margin-left: 0;
+        }
+
+        .exercise-results-secondary-actions {
+            width: 100%;
             margin-left: 0;
         }
 

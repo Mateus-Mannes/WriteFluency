@@ -24,6 +24,17 @@ type ExceptionTelemetryData = {
     properties?: Record<string, unknown>;
 };
 
+const practiceReminderPathPattern = /\/practice\/next\/[^/?#&\s"'<>]+/gi;
+const encodedPracticeReminderPathPattern = /%2fpractice%2fnext%2f[^&\s"'<>]+/gi;
+const doubleEncodedPracticeReminderPathPattern = /%252fpractice%252fnext%252f[^&\s"'<>]+/gi;
+
+export function redactSensitiveTelemetryText(value: string): string {
+    return value
+        .replace(doubleEncodedPracticeReminderPathPattern, '%252Fpractice%252Fnext%252F%255Bredacted%255D')
+        .replace(encodedPracticeReminderPathPattern, '%2Fpractice%2Fnext%2F%5Bredacted%5D')
+        .replace(practiceReminderPathPattern, '/practice/next/[redacted]');
+}
+
 @Injectable()
 export class Insights {
     private angularPlugin = new AngularPlugin();
@@ -80,6 +91,7 @@ export class Insights {
         this.initialized = true;
 
         this.appInsights.addTelemetryInitializer((envelope) => {
+            this.redactSensitiveTelemetry(envelope);
             if (this.shouldDropNoiseException(envelope)) {
                 return false;
             }
@@ -111,7 +123,11 @@ export class Insights {
             return;
         }
 
-        this.appInsights.trackEvent({ name, properties, measurements });
+        this.appInsights.trackEvent({
+            name: redactSensitiveTelemetryText(name),
+            properties: this.sanitizeProperties(properties),
+            measurements,
+        });
     }
 
     trackTrace(
@@ -123,7 +139,11 @@ export class Insights {
             return;
         }
 
-        this.appInsights.trackTrace({ message, properties, measurements });
+        this.appInsights.trackTrace({
+            message: redactSensitiveTelemetryText(message),
+            properties: this.sanitizeProperties(properties),
+            measurements,
+        });
     }
 
     trackException(
@@ -137,7 +157,7 @@ export class Insights {
         this.appInsights.trackException({
             exception: this.toError(error),
             severityLevel: options.severityLevel,
-            properties: options.properties,
+            properties: this.sanitizeProperties(options.properties),
             measurements: options.measurements,
         });
     }
@@ -174,6 +194,50 @@ export class Insights {
                 String(properties['http_status']) === '0'
             )
         );
+    }
+
+    private sanitizeProperties(properties?: InsightsProperties): InsightsProperties | undefined {
+        if (!properties) {
+            return undefined;
+        }
+
+        return Object.fromEntries(Object.entries(properties).map(([key, value]) => [
+            key,
+            redactSensitiveTelemetryText(value),
+        ]));
+    }
+
+    private redactSensitiveTelemetry(envelope: ITelemetryItem): void {
+        const visited = new WeakSet<object>();
+        this.redactTelemetryValue(envelope as unknown, visited);
+    }
+
+    private redactTelemetryValue(value: unknown, visited: WeakSet<object>): void {
+        if (!value || typeof value !== 'object' || visited.has(value)) {
+            return;
+        }
+
+        visited.add(value);
+        if (Array.isArray(value)) {
+            for (let index = 0; index < value.length; index += 1) {
+                const item = value[index];
+                if (typeof item === 'string') {
+                    value[index] = redactSensitiveTelemetryText(item);
+                } else {
+                    this.redactTelemetryValue(item, visited);
+                }
+            }
+            return;
+        }
+
+        const record = value as Record<string, unknown>;
+        for (const [key, item] of Object.entries(record)) {
+            if (typeof item === 'string') {
+                record[key] = redactSensitiveTelemetryText(item);
+            } else {
+                this.redactTelemetryValue(item, visited);
+            }
+        }
     }
 
     private toError(error: unknown): Error {

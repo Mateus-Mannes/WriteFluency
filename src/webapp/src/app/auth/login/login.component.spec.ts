@@ -15,6 +15,7 @@ describe('LoginComponent', () => {
   let routerSpy: jasmine.SpyObj<Router>;
   let googleAdsConversionServiceSpy: jasmine.SpyObj<GoogleAdsConversionService>;
   let guestProgressTransferSpy: jasmine.SpyObj<GuestExerciseProgressTransferService>;
+  let routeQueryParams: Record<string, string | null>;
 
   beforeEach(async () => {
     authApiServiceSpy = jasmine.createSpyObj<AuthApiService>('AuthApiService', [
@@ -30,8 +31,9 @@ describe('LoginComponent', () => {
     googleAdsConversionServiceSpy = jasmine.createSpyObj<GoogleAdsConversionService>('GoogleAdsConversionService', ['trackSignup']);
     guestProgressTransferSpy = jasmine.createSpyObj<GuestExerciseProgressTransferService>(
       'GuestExerciseProgressTransferService',
-      ['markAccountCreationStarted', 'resolveSuccessfulLogin'],
+      ['resolveSuccessfulLogin'],
     );
+    routeQueryParams = {};
 
     authApiServiceSpy.externalProviders.and.returnValue(of([]));
     authApiServiceSpy.loginPassword.and.returnValue(of({}));
@@ -57,7 +59,7 @@ describe('LoginComponent', () => {
           useValue: {
             snapshot: {
               queryParamMap: {
-                get: () => null,
+                get: (name: string) => routeQueryParams[name] ?? null,
               },
             },
           },
@@ -82,10 +84,48 @@ describe('LoginComponent', () => {
     expect(authSessionStoreSpy.refreshSession).toHaveBeenCalled();
     expect(guestProgressTransferSpy.resolveSuccessfulLogin).toHaveBeenCalledWith(
       'direct',
-      false,
       'user-1',
     );
     expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/user');
+  });
+
+  it('should retain and navigate to a return URL that was safely handed off through session storage', async () => {
+    fixture.destroy();
+    window.sessionStorage.setItem(
+      'wf.auth.post-login-return-url.v1',
+      '/practice/next/signed-token',
+    );
+    fixture = TestBed.createComponent(LoginComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    expect(window.sessionStorage.getItem('wf.auth.post-login-return-url.v1'))
+      .toBe('/practice/next/signed-token');
+
+    component.passwordForm.setValue({
+      email: 'user@test.com',
+      password: 'Passw0rd!',
+    });
+    await component.submitPasswordLogin();
+
+    expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/practice/next/signed-token');
+    expect(window.sessionStorage.getItem('wf.auth.post-login-return-url.v1')).toBeNull();
+  });
+
+  it('should continue honoring ordinary returnUrl query parameters', async () => {
+    fixture.destroy();
+    routeQueryParams['returnUrl'] = '/exercises?topic=Business';
+    fixture = TestBed.createComponent(LoginComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.passwordForm.setValue({
+      email: 'user@test.com',
+      password: 'Passw0rd!',
+    });
+
+    await component.submitPasswordLogin();
+
+    expect(routerSpy.navigateByUrl).toHaveBeenCalledWith('/exercises?topic=Business');
   });
 
   it('should render OTP request message', async () => {
@@ -130,7 +170,6 @@ describe('LoginComponent', () => {
     expect(googleAdsConversionServiceSpy.trackSignup).toHaveBeenCalledWith('new@test.com');
     expect(guestProgressTransferSpy.resolveSuccessfulLogin).toHaveBeenCalledWith(
       'direct',
-      true,
       'user-1',
     );
     expect(authSessionStoreSpy.refreshSession).toHaveBeenCalled();
@@ -181,7 +220,6 @@ describe('LoginComponent', () => {
     expect(authApiServiceSpy.continueWithPassword).toHaveBeenCalledWith('new@test.com', 'Passw0rd!', true);
     expect(authApiServiceSpy.register).not.toHaveBeenCalled();
     expect(googleAdsConversionServiceSpy.trackSignup).toHaveBeenCalledWith('new@test.com');
-    expect(guestProgressTransferSpy.markAccountCreationStarted).toHaveBeenCalledWith('direct');
     expect(component.passwordSuccessMessage()).toContain('Account created');
     expect(component.awaitingEmailConfirmation()).toBe('new@test.com');
     expect(component.passwordForm.controls.password.getRawValue()).toBe('Passw0rd!');

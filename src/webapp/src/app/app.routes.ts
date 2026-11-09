@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { listenAndWriteFeedbackGuard } from './listen-and-write/listen-and-write-feedback.guard';
 import { userPageAuthGuard } from './user/user-page-auth.guard';
+import { practiceReminderAuthGuard } from './retention/practice-reminder-auth.guard';
 
 export const appRoutes: Routes = [
     {
@@ -33,6 +34,12 @@ export const appRoutes: Routes = [
         canActivate: [userPageAuthGuard],
         loadComponent: () =>
             import('./user/user.component').then((m) => m.UserComponent),
+    },
+    {
+        path: 'practice/next/:token',
+        canActivate: [practiceReminderAuthGuard],
+        loadComponent: () =>
+            import('./retention/practice-next.component').then((m) => m.PracticeNextComponent),
     },
     {
         path: 'auth/login',

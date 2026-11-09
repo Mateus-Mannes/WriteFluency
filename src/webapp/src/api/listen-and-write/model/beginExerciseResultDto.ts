@@ -9,11 +9,10 @@
  */
 import { Proposition } from './proposition';
 
+
 export interface BeginExerciseResultDto {
-    access?: 'granted' | 'pro_required' | 'login_required_to_unlock_exercise' | 'upgrade_required_to_unlock_exercise' | string;
+    access?: string | null;
     audioUrl?: string | null;
     audioExpiresAtUtc?: string | null;
     metadata?: Proposition;
-}
-export namespace BeginExerciseResultDto {
 }

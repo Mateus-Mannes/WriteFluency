@@ -1,6 +1,7 @@
 import { Injectable, Optional } from '@angular/core';
 import { BrowserService } from '../../core/services/browser.service';
 import { Insights, InsightsMeasurements, InsightsProperties } from '../../../telemetry/insights.service';
+import { ExerciseEntryAttribution } from '../../retention/post-completion-retention.models';
 
 interface ExerciseSessionContext {
   sessionId: string;
@@ -9,6 +10,8 @@ interface ExerciseSessionContext {
   eventSequence: number;
   exerciseId: number | null;
   hasSubmitted: boolean;
+  entrySource: string;
+  attribution: ExerciseEntryAttribution | null;
 }
 
 type TrackPropertyValue = string | number | boolean | null | undefined;
@@ -47,7 +50,11 @@ export class ExerciseSessionTrackingService {
     return this.session?.operationId ?? null;
   }
 
-  startSession(params: { exerciseId: number | null; source?: string }): void {
+  startSession(params: {
+    exerciseId: number | null;
+    source?: string;
+    attribution?: ExerciseEntryAttribution | null;
+  }): void {
     if (!this.browserService.isBrowserEnvironment() || !this.isTrackingEnabled()) {
       this.session = null;
       this.resetTextTrackingState();
@@ -68,7 +75,9 @@ export class ExerciseSessionTrackingService {
       startedAtMs: now,
       eventSequence: 0,
       exerciseId: params.exerciseId ?? null,
-      hasSubmitted: false
+      hasSubmitted: false,
+      entrySource: params.attribution?.entrySource ?? params.source ?? 'listen-and-write',
+      attribution: params.attribution ?? null,
     };
 
     this.resetTextTrackingState();
@@ -127,6 +136,12 @@ export class ExerciseSessionTrackingService {
       wf_exercise_id: String(this.session.exerciseId ?? ''),
       wf_has_submitted: String(this.session.hasSubmitted),
       wf_event_sequence: String(this.session.eventSequence),
+      wf_entry_source: this.session.entrySource,
+      wf_recommendation_id: this.session.attribution?.recommendationId ?? '',
+      wf_recommendation_algorithm_version:
+        this.session.attribution?.recommendationAlgorithmVersion ?? '',
+      wf_source_exercise_id: String(this.session.attribution?.sourceExerciseId ?? ''),
+      wf_reminder_id: this.session.attribution?.reminderId ?? '',
     };
 
     const eventProperties = this.toInsightsProperties(properties);

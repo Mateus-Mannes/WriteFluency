@@ -8,7 +8,7 @@ import * as models from '../listen-and-write.models';
 
 export interface PrepareGuestExerciseBeginRequest {
   isFirstTimeUser: boolean;
-  audioEndedBeforeBegin: boolean;
+  audioCompletedBeforeBegin: boolean;
 }
 
 export interface GuestExerciseBeginPromptResult {
@@ -34,33 +34,41 @@ export class GuestExerciseLoginPromptService {
     this.pendingBeginExerciseContext = null;
   }
 
-  prepareBeginExercise(request: PrepareGuestExerciseBeginRequest): GuestExerciseBeginPromptResult {
+  prepareBeginExercise(request: PrepareGuestExerciseBeginRequest): models.BeginExerciseContext {
     const context = this.buildBeginExerciseContext(request);
-    const decision = this.evaluateDecision(context);
 
     this.exerciseSessionTracking.trackEvent('begin_exercise_clicked', {
       is_first_time: context.isFirstTimeUser,
-      audio_ended_before_begin: context.audioEndedBeforeBegin,
+      audio_completed_before_begin: context.audioCompletedBeforeBegin,
       is_authenticated: this.authSessionStore.isAuthenticated(),
       guest_begin_attempt_count: context.guestBeginAttemptCount,
-      guest_login_modal_decision: decision.reason,
+      guest_login_modal_decision: 'deferred_until_exercise_start',
     }, {
       guest_begin_attempt_count: context.guestBeginAttemptCount ?? 0,
-      guest_login_modal_cooldown_remaining_minutes: Math.ceil(decision.cooldownRemainingMs / 60000),
     });
+
+    return context;
+  }
+
+  evaluateAfterExerciseStarted(context: models.BeginExerciseContext): GuestExerciseBeginPromptResult {
+    const startedContext: models.BeginExerciseContext = {
+      ...context,
+      guestBeginAttemptCount: this.incrementGuestBeginAttemptCountIfGuest(),
+    };
+    const decision = this.evaluateDecision(startedContext);
 
     if (!decision.shouldShow && !this.authSessionStore.isAuthenticated() && decision.reason !== 'authenticated') {
       this.exerciseSessionTracking.trackEvent('guest_login_modal_not_shown', {
         reason: decision.reason,
-        guest_begin_attempt_count: context.guestBeginAttemptCount,
+        guest_begin_attempt_count: startedContext.guestBeginAttemptCount,
       }, {
-        guest_begin_attempt_count: context.guestBeginAttemptCount ?? 0,
+        guest_begin_attempt_count: startedContext.guestBeginAttemptCount ?? 0,
         guest_login_modal_cooldown_remaining_minutes: Math.ceil(decision.cooldownRemainingMs / 60000),
       });
     }
 
     return {
-      context,
+      context: startedContext,
       decision,
     };
   }
@@ -71,10 +79,10 @@ export class GuestExerciseLoginPromptService {
     this.browserService.setItem(constants.guestBeginLoginModalLastShownStorageKey, new Date().toISOString());
 
     this.exerciseSessionTracking.trackEvent('guest_login_modal_shown', {
-      source: 'begin_exercise',
+      source: 'exercise_started',
       guest_begin_attempt_count: context.guestBeginAttemptCount,
       is_first_time: context.isFirstTimeUser,
-      audio_ended_before_begin: context.audioEndedBeforeBegin,
+      audio_completed_before_begin: context.audioCompletedBeforeBegin,
     }, {
       guest_begin_attempt_count: context.guestBeginAttemptCount ?? 0,
       guest_login_modal_cooldown_hours: constants.guestBeginLoginModalCooldownMs / (60 * 60 * 1000),
@@ -85,7 +93,7 @@ export class GuestExerciseLoginPromptService {
     const beginContext = this.pendingBeginExerciseContext;
 
     this.exerciseSessionTracking.trackEvent('guest_login_modal_login_clicked', {
-      source: 'begin_exercise',
+      source: 'exercise_started',
       return_url: returnUrl,
       guest_begin_attempt_count: beginContext?.guestBeginAttemptCount,
     }, {
@@ -102,44 +110,42 @@ export class GuestExerciseLoginPromptService {
     });
   }
 
-  continueAsGuest(): models.BeginExerciseContext | null {
-    return this.dismiss('continue_as_guest');
+  continueAsGuest(): void {
+    this.dismiss('continue_as_guest');
   }
 
-  dismissBackdrop(): models.BeginExerciseContext | null {
-    return this.dismiss('backdrop');
+  dismissBackdrop(): void {
+    this.dismiss('backdrop');
   }
 
-  private dismiss(reason: models.GuestLoginModalDismissReason): models.BeginExerciseContext | null {
+  private dismiss(reason: models.GuestLoginModalDismissReason): void {
     const beginContext = this.pendingBeginExerciseContext;
 
     this.exerciseSessionTracking.trackEvent('guest_login_modal_dismissed', {
       reason,
-      source: 'begin_exercise',
+      source: 'exercise_started',
       guest_begin_attempt_count: beginContext?.guestBeginAttemptCount,
     }, {
       guest_begin_attempt_count: beginContext?.guestBeginAttemptCount ?? 0,
     });
 
     this.reset();
-
-    if (!beginContext) {
-      return null;
-    }
-
-    return {
-      ...beginContext,
-      guestLoginModalShownBeforeStart: true,
-    };
   }
 
   private buildBeginExerciseContext(request: PrepareGuestExerciseBeginRequest): models.BeginExerciseContext {
     return {
       isFirstTimeUser: request.isFirstTimeUser,
-      audioEndedBeforeBegin: request.audioEndedBeforeBegin,
-      guestBeginAttemptCount: this.incrementGuestBeginAttemptCountIfGuest(),
-      guestLoginModalShownBeforeStart: false,
+      audioCompletedBeforeBegin: request.audioCompletedBeforeBegin,
+      guestBeginAttemptCount: this.readGuestBeginAttemptCount(),
     };
+  }
+
+  private readGuestBeginAttemptCount(): number | null {
+    if (this.authSessionStore.isAuthenticated()) {
+      return null;
+    }
+
+    return this.readPositiveIntFromStorage(constants.guestBeginAttemptCountStorageKey);
   }
 
   private evaluateDecision(context: models.BeginExerciseContext): models.GuestLoginModalDecision {

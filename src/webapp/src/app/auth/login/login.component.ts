@@ -97,7 +97,8 @@ export class LoginComponent implements OnInit, OnDestroy {
   private otpIssuedAtMs: number | null = null;
 
   async ngOnInit(): Promise<void> {
-    this.postLoginReturnUrl = this.resolveReturnUrl(this.route.snapshot.queryParamMap.get('returnUrl'));
+    const queryReturnUrl = this.resolveReturnUrl(this.route.snapshot.queryParamMap.get('returnUrl'));
+    this.postLoginReturnUrl = queryReturnUrl ?? this.readStoredPostLoginReturnUrl();
     this.loginSource = this.resolveSource(this.route.snapshot.queryParamMap.get('source'));
     this.persistPostLoginReturnUrl(this.postLoginReturnUrl);
     this.persistPostLoginSource(this.loginSource);
@@ -165,14 +166,12 @@ export class LoginComponent implements OnInit, OnDestroy {
           await this.authSessionStore.refreshSession();
           this.guestProgressTransfer.resolveSuccessfulLogin(
             this.loginSource,
-            response.isNewUser,
             this.authSessionStore.userId(),
           );
           await this.navigateAfterSuccessfulLogin();
           return;
         case 'confirmation_required':
           if (response.isNewUser) {
-            this.guestProgressTransfer.markAccountCreationStarted(this.loginSource);
             this.googleAdsConversionService.trackSignup(email);
             this.trackAuthEvent('auth_auto_registration_created', {
               source: this.loginSource,
@@ -382,7 +381,6 @@ export class LoginComponent implements OnInit, OnDestroy {
       await this.authSessionStore.refreshSession();
       this.guestProgressTransfer.resolveSuccessfulLogin(
         this.loginSource,
-        verifyResponse.isNewUser,
         this.authSessionStore.userId(),
       );
       await this.navigateAfterSuccessfulLogin();
@@ -499,6 +497,18 @@ export class LoginComponent implements OnInit, OnDestroy {
       }
     } catch {
       // noop
+    }
+  }
+
+  private readStoredPostLoginReturnUrl(): string | null {
+    if (!this.isBrowser) {
+      return null;
+    }
+
+    try {
+      return this.resolveReturnUrl(window.sessionStorage.getItem(postLoginReturnUrlStorageKey));
+    } catch {
+      return null;
     }
   }
 

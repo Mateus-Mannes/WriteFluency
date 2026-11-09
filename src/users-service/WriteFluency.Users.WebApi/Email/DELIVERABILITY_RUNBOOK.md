@@ -1,14 +1,14 @@
-# VPS SMTP Deliverability Runbook (Transactional Auth Email)
+# VPS SMTP Deliverability Runbook
 
-This runbook covers WriteFluency account confirmation and OTP emails sent from a self-hosted SMTP relay.
+This runbook covers WriteFluency account emails and opted-in practice reminders sent from the self-hosted SMTP relay. Authentication and lifecycle messages use separate application configuration so credentials and sender identities can be rotated independently.
 
 ## 1. Sender Identity Checklist
 
-Use one public mail identity:
+Use these public mail identities:
 
 - SMTP hostname (HELO/EHLO): `mail.writefluency.com`
-- Header `From`: `noreply@writefluency.com`
-- Envelope sender (`MAIL FROM`): `noreply@writefluency.com`
+- Authentication header/envelope sender: `noreply@writefluency.com`
+- Practice-reminder header/envelope sender: `practice@writefluency.com`
 - Message-ID domain: `writefluency.com`
 
 DNS and network:
@@ -106,6 +106,8 @@ These are health indicators, not hard blocks.
 - Complaint rate = `spam_complaints / delivered_emails * 100`
 - Hard-bounce rate = `permanent_bounces / sent_emails * 100`
 
+The users API exports `wf_email_send_*` counters by email category and `wf_practice_reminder_*` counters for scheduling, cancellation, dispatch, delivery failure, and unsubscribe activity.
+
 Alert thresholds:
 
 - Complaint rate `> 0.3%` => inbox reputation risk
@@ -122,8 +124,27 @@ Alert thresholds:
    - Re-check DNS auth and PTR.
    - Remove invalid recipients from retry flows.
 
-## 5. Scope Guardrails
+## 5. Practice Reminder Delivery Semantics
 
-- These emails are transactional (OTP and account confirmation).
-- Do not add `List-Unsubscribe` headers to OTP/confirmation emails.
-- If marketing emails are introduced later, split streams and implement one-click unsubscribe for that stream only.
+- A delivery has a stable `Message-ID` derived from its database ID, and workers claim due rows with PostgreSQL leases.
+- Temporary SMTP failures are attempted at the due time, then after 5 and 30 minutes, with no retry more than 24 hours after the original due time.
+- Permanent SMTP failures are not retried.
+- Activity, cancellation, and preference changes committed before the final pre-send eligibility check suppress delivery. Once SMTP transmission has started, a later cancellation may not prevent the transport from accepting the message; after SMTP returns, the worker re-locks and reloads reminder state so that an already-committed cancellation is never overwritten as `sent`.
+- SMTP and the database cannot be committed atomically. If the process stops after SMTP accepts a message but before the delivery is recorded as sent, the expired lease permits another attempt. The stable `Message-ID` helps downstream deduplication, but a small duplicate-delivery risk remains.
+- Keep one-click unsubscribe POST handling limited to the signed, purpose-bound practice-reminder token. Confirmation GET requests must never change a preference.
+- The web client redacts raw/encoded reminder URLs, `/practice/next` responses send `Referrer-Policy: no-referrer` (with the document index retaining a `strict-origin` fallback), and the users API excludes the unsubscribe path from server traces.
+
+## 6. Practice Reminder Rollout
+
+The dispatcher starts automatically with the users API outside the testing environment and sends only reminders that users explicitly schedule. Use this sequence:
+
+1. Configure `LifecycleSmtp__Host`, `LifecycleSmtp__Port`, `LifecycleSmtp__EnableSsl`, and any required `LifecycleSmtp__Username`/`LifecycleSmtp__Password` in the users production environment.
+2. Verify lifecycle SMTP sender identity, SPF, DKIM, DMARC, unsubscribe, and reminder metrics with Mailpit/staging.
+3. Deploy the users migration and API, followed by the propositions endpoint and web experience.
+4. Monitor dispatch failures, cancellations, and delivery latency before treating the rollout as complete.
+
+## 7. Scope Guardrails
+
+- OTP and account-confirmation emails remain transactional and must not include `List-Unsubscribe` headers.
+- Practice reminders are sent only after explicit opt-in and include HTML/text unsubscribe links plus RFC 8058 one-click headers.
+- If broader marketing email is introduced later, split it into another sender category and consent stream.

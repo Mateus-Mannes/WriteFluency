@@ -1,0 +1,22 @@
+<main class="practice-next-shell">
+  <section class="practice-next-card" aria-live="polite">
+    @if (isLoading()) {
+      <div class="practice-next-spinner" aria-hidden="true"></div>
+    }
+
+    <p class="practice-next-kicker">Daily practice</p>
+    <h1>{{ title() }}</h1>
+    <p>{{ message() }}</p>
+
+    @if (!isLoading()) {
+      <div class="practice-next-actions">
+        @if (failureKind() === 'wrong_account') {
+          <button type="button" class="practice-next-primary" (click)="signInWithAnotherAccount()">
+            Sign in with another account
+          </button>
+        }
+        <a class="practice-next-secondary" routerLink="/exercises">Browse exercises</a>
+      </div>
+    }
+  </section>
+</main>

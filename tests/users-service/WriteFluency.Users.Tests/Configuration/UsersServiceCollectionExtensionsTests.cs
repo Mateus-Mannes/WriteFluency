@@ -86,6 +86,14 @@ public class UsersServiceCollectionExtensionsTests
         smtpOptions.EnvelopeFrom.ShouldBe("bounce@writefluency.local");
         smtpOptions.MessageIdDomain.ShouldBe("writefluency.local");
 
+        var lifecycleSmtpOptions = scope.ServiceProvider.GetRequiredService<IOptions<LifecycleSmtpOptions>>().Value;
+        lifecycleSmtpOptions.Host.ShouldBe("lifecycle-smtp.local");
+        lifecycleSmtpOptions.FromEmail.ShouldBe("practice@writefluency.local");
+
+        var practiceReminderOptions = scope.ServiceProvider.GetRequiredService<IOptions<PracticeReminderOptions>>().Value;
+        practiceReminderOptions.WebAppBaseUrl.ShouldBe("https://writefluency.local");
+        practiceReminderOptions.PublicApiBaseUrl.ShouldBe("https://api.writefluency.local");
+
         var externalAuthOptions = scope.ServiceProvider.GetRequiredService<IOptions<ExternalAuthenticationOptions>>().Value;
         externalAuthOptions.ConfirmationRedirectUrl.ShouldBe("https://writefluency.local/auth/confirm-email");
 
@@ -209,6 +217,18 @@ public class UsersServiceCollectionExtensionsTests
             ["Smtp:ReplyToEmail"] = "support@writefluency.local",
             ["Smtp:EnvelopeFrom"] = "bounce@writefluency.local",
             ["Smtp:MessageIdDomain"] = "writefluency.local",
+            ["LifecycleSmtp:Host"] = "lifecycle-smtp.local",
+            ["LifecycleSmtp:Port"] = "2526",
+            ["LifecycleSmtp:FromEmail"] = "practice@writefluency.local",
+            ["LifecycleSmtp:FromName"] = "WriteFluency",
+            ["LifecycleSmtp:MessageIdDomain"] = "writefluency.local",
+            ["PracticeReminders:WebAppBaseUrl"] = "https://writefluency.local",
+            ["PracticeReminders:PublicApiBaseUrl"] = "https://api.writefluency.local",
+            ["PracticeReminders:PollIntervalSeconds"] = "60",
+            ["PracticeReminders:BatchSize"] = "50",
+            ["PracticeReminders:LeaseMinutes"] = "5",
+            ["PracticeReminders:LinkLifetimeDays"] = "14",
+            ["PracticeReminders:UnsubscribeLifetimeDays"] = "365",
             ["PasswordlessOtp:CodeLength"] = "6",
             ["PasswordlessOtp:TtlMinutes"] = "10",
             ["PasswordlessOtp:MaxVerifyAttempts"] = "5",

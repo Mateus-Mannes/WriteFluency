@@ -12,6 +12,14 @@
   backdrop-filter: blur(3px);
 }
 
+.feedback-modal-backdrop--embedded {
+  position: static;
+  inset: auto;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
 .feedback-modal {
   width: min(560px, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);

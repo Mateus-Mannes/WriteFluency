@@ -19,4 +19,8 @@ public class ApplicationUser : IdentityUser
     public string? StripeSubscriptionStatus { get; set; }
 
     public DateTimeOffset? StripeSubscriptionLastEventCreatedUtc { get; set; }
+
+    public bool PracticeReminderEmailsEnabled { get; set; }
+
+    public DateTimeOffset? PracticeReminderEmailsUpdatedAtUtc { get; set; }
 }

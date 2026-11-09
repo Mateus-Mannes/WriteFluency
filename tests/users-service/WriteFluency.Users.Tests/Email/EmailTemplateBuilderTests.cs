@@ -6,6 +6,21 @@ namespace WriteFluency.Users.Tests.Email;
 public class EmailTemplateBuilderTests
 {
     [Fact]
+    public void BuildPracticeReminderEmail_ShouldIncludePracticeAndUnsubscribeLinksInBothBodies()
+    {
+        const string practiceLink = "https://writefluency.com/practice/next/open-token";
+        const string unsubscribeLink = "https://api.writefluency.com/users/email-preferences/practice-reminders/unsubscribe?token=unsubscribe-token";
+
+        var content = EmailTemplateBuilder.BuildPracticeReminderEmail(practiceLink, unsubscribeLink);
+
+        content.HtmlBody.ShouldContain(practiceLink);
+        content.HtmlBody.ShouldContain(unsubscribeLink.Replace("&", "&amp;"));
+        content.TextBody.ShouldContain(practiceLink);
+        content.TextBody.ShouldContain(unsubscribeLink);
+        content.TextBody.ShouldContain("You asked us to send this practice reminder");
+    }
+
+    [Fact]
     public void BuildConfirmationEmail_ShouldContainLinkInHtmlAndTextBodies()
     {
         const string link = "https://writefluency.com/auth/confirm-email?code=abc";

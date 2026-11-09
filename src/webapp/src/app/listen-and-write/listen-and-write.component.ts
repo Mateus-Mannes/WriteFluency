@@ -31,6 +31,9 @@ import { GuestExerciseLoginPromptService } from './services/guest-exercise-login
 import { ProReviewPendingRequestService } from './services/pro-review-pending-request.service';
 import { ResultsTourService } from './services/results-tour.service';
 import { AuthSessionStore } from '../auth/services/auth-session.store';
+import { ExerciseEntryAttribution } from '../retention/post-completion-retention.models';
+import { PracticeReminderModalComponent } from './next-exercise-panel/next-exercise-panel.component';
+import { PostCompletionRetentionFacade } from './services/post-completion-retention.facade';
 import { Insights } from '../../telemetry/insights.service';
 import * as feedbackModal from '../shared/feedback-modal/feedback-modal.component';
 import * as tutorialVideoModal from '../shared/tutorial-video-modal/tutorial-video-modal.component';
@@ -49,6 +52,7 @@ import * as models from './listen-and-write.models';
     ExerciseResultsSectionComponent,
     NewsHighlightedTextComponent,
     MistakePatternReviewComponent,
+    PracticeReminderModalComponent,
     feedbackModal.FeedbackModalComponent,
     tutorialVideoModal.TutorialVideoModalComponent
   ],
@@ -62,6 +66,7 @@ import * as models from './listen-and-write.models';
     ExerciseStateRestoreService,
     ExerciseSubmissionService,
     GuestExerciseLoginPromptService,
+    PostCompletionRetentionFacade,
   ],
 })
 export class ListenAndWriteComponent implements OnDestroy {
@@ -76,6 +81,7 @@ export class ListenAndWriteComponent implements OnDestroy {
   private readonly guestExerciseLoginPrompt = inject(GuestExerciseLoginPromptService);
   private readonly proReviewPendingRequest = inject(ProReviewPendingRequestService);
   private readonly resultsTourService = inject(ResultsTourService);
+  readonly postCompletionRetention = inject(PostCompletionRetentionFacade);
 
   @ViewChild(ExerciseSectionComponent) exerciseSectionComponent!: ExerciseSectionComponent;
 
@@ -159,6 +165,9 @@ export class ListenAndWriteComponent implements OnDestroy {
   userText = signal<string>('');
 
   isFeedbackModalOpen = this.exerciseFeedbackFlow.isModalOpen;
+  isPracticeReminderModalOpen = this.exerciseFeedbackFlow.isReminderModalOpen;
+  isPostCompletionModalOpen = computed(() =>
+    this.isPracticeReminderModalOpen() || this.isFeedbackModalOpen());
   isTutorialVideoModalOpen = signal<boolean>(false);
 
   exerciseId: number | null = null;
@@ -174,7 +183,7 @@ export class ListenAndWriteComponent implements OnDestroy {
   private tutorialVideoSource: tutorialVideoConfig.TutorialVideoSource | null = null;
   private hasHydrated = false;
   private pendingProReviewRestoreInFlight = false;
-
+  private hasTrackedPostCompletionExitModalOpen = false;
   constructor(
     private listenFirstTourService: ListenFirstTourService,
     private exerciseTourService: ExerciseTourService,
@@ -203,13 +212,18 @@ export class ListenAndWriteComponent implements OnDestroy {
 
         this.exerciseSessionTracking.endSession('route_changed');
         this.exerciseId = parsedId;
+        this.postCompletionRetention.activateRoute(parsedId);
+        this.exerciseFeedbackFlow.resetPostCompletionFlow();
         this.guestExerciseLoginPrompt.reset();
         this.catalogAccessDenialStatus.set(null);
+        const attribution = this.getExerciseAttributionFromState(parsedId);
         this.exerciseSessionTracking.startSession({
           exerciseId: this.exerciseId,
-          source: 'route_navigation'
+          source: attribution?.entrySource ?? 'route_navigation',
+          attribution,
         });
         this.hasTrackedResultsLoginCtaView = false;
+        this.hasTrackedPostCompletionExitModalOpen = false;
         this.exerciseStartedAtMs = null;
         this.shouldResetCompletedStateOnNextStart = false;
         this.exerciseState.set('intro');
@@ -271,7 +285,17 @@ export class ListenAndWriteComponent implements OnDestroy {
       const isAuthenticated = this.authSessionStore.isAuthenticated();
       const hasReliableSessionState = this.authSessionStore.hasReliableSessionState();
       if (isAuthenticated && hasReliableSessionState) {
-        queueMicrotask(() => this.tryRestorePendingProReviewRequest());
+        queueMicrotask(() => {
+          this.postCompletionRetention.onReliableAuthenticatedSessionAvailable();
+          this.tryRestorePendingProReviewRequest();
+          this.syncPostCompletionEngagement();
+        });
+      }
+    });
+
+    effect(() => {
+      if (this.isPracticeReminderModalOpen() && this.postCompletionRetention.recommendation()) {
+        this.postCompletionRetention.recordExitModalShown();
       }
     });
   }
@@ -286,6 +310,39 @@ export class ListenAndWriteComponent implements OnDestroy {
     proposition.publishedOn = initialProposition.date;
     proposition.newsUrl = initialProposition.newsUrl;
     return proposition;
+  }
+
+  private getExerciseAttributionFromState(exerciseId: number): ExerciseEntryAttribution | null {
+    if (!this.browserService.isBrowserEnvironment()) {
+      return null;
+    }
+
+    const state = this.router.currentNavigation()?.extras?.state ?? history.state;
+    const candidate = state?.exerciseAttribution as Partial<ExerciseEntryAttribution> | undefined;
+    if (!candidate
+        || candidate.targetExerciseId !== exerciseId
+        || (candidate.entrySource !== 'post_completion_recommendation'
+          && candidate.entrySource !== 'practice_reminder')
+        || typeof candidate.recommendationId !== 'string'
+        || !candidate.recommendationId
+        || typeof candidate.recommendationAlgorithmVersion !== 'string'
+        || !candidate.recommendationAlgorithmVersion
+        || typeof candidate.sourceExerciseId !== 'number'
+        || !Number.isInteger(candidate.sourceExerciseId)
+        || candidate.sourceExerciseId <= 0) {
+      return null;
+    }
+
+    return {
+      targetExerciseId: exerciseId,
+      entrySource: candidate.entrySource,
+      recommendationId: candidate.recommendationId,
+      recommendationAlgorithmVersion: candidate.recommendationAlgorithmVersion,
+      sourceExerciseId: candidate.sourceExerciseId,
+      ...(typeof candidate.reminderId === 'string' && candidate.reminderId
+        ? { reminderId: candidate.reminderId }
+        : {}),
+    };
   }
 
   private getExerciseStateKey(exerciseId: number | null = this.exerciseId): string | null {
@@ -318,6 +375,7 @@ export class ListenAndWriteComponent implements OnDestroy {
         this.syncCompletedResultAfterRestoreIfNeeded(data);
         this.tryResolveAudioAccessAfterHydration();
         this.tryRestorePendingProReviewRequest();
+        this.syncPostCompletionEngagement();
       },
       error: (error) => {
         if (this.exerciseId !== id) {
@@ -340,6 +398,7 @@ export class ListenAndWriteComponent implements OnDestroy {
     });
 
     this.syncCompletedResultAfterRestoreIfNeeded(this.proposition());
+    this.syncPostCompletionEngagement();
   }
 
   private applyRestoredExerciseSnapshot(snapshot: models.RestoredExerciseSnapshot): void {
@@ -392,37 +451,28 @@ export class ListenAndWriteComponent implements OnDestroy {
   }
 
   beginExercise() {
-    const audioEndedBeforeBegin = this.newsAudioComponentRef?.audioEnded ?? false;
+    const audioCompletedBeforeBegin = this.hasCompletedAudioPlayback();
 
-    const beginPrompt = this.guestExerciseLoginPrompt.prepareBeginExercise({
+    const beginContext = this.guestExerciseLoginPrompt.prepareBeginExercise({
       isFirstTimeUser: this.isFirstTime(),
-      audioEndedBeforeBegin,
+      audioCompletedBeforeBegin,
     });
 
-    if (beginPrompt.decision.shouldShow) {
-      this.guestExerciseLoginPrompt.open(beginPrompt.context);
-      return;
-    }
-
-    this.startExerciseFromContext(beginPrompt.context);
+    this.startExerciseFromContext(beginContext);
   }
 
   onGuestLoginModalSignIn(): void {
+    this.onSaveExerciseState();
+    this.guestProgressTransfer.requestActiveExercise(this.exerciseId);
     this.guestExerciseLoginPrompt.signIn(this.getPostLoginReturnUrl());
   }
 
   onGuestLoginModalContinueAsGuest(): void {
-    const beginContext = this.guestExerciseLoginPrompt.continueAsGuest();
-    if (beginContext) {
-      this.startExerciseFromContext(beginContext);
-    }
+    this.guestExerciseLoginPrompt.continueAsGuest();
   }
 
   onGuestLoginModalBackdropClick(): void {
-    const beginContext = this.guestExerciseLoginPrompt.dismissBackdrop();
-    if (beginContext) {
-      this.startExerciseFromContext(beginContext);
-    }
+    this.guestExerciseLoginPrompt.dismissBackdrop();
   }
 
   private startExerciseFromContext(context: models.BeginExerciseContext): void {
@@ -514,22 +564,21 @@ export class ListenAndWriteComponent implements OnDestroy {
       return;
     }
 
-    this.exerciseAudioController.pauseAndResetAudio(this.newsAudioComponentRef);
-
-    if (context.audioEndedBeforeBegin) {
+    if (context.audioCompletedBeforeBegin) {
       this.completeExerciseStart(context, 'audio_already_completed');
       return;
     }
 
     if (context.isFirstTimeUser) {
-      this.exerciseSessionTracking.trackEvent('listen_first_prompt_shown', {
-        guest_login_modal_shown_before_start: context.guestLoginModalShownBeforeStart,
-      }, {
+      this.exerciseAudioController.pauseAudioWithTimerClear(this.newsAudioComponentRef);
+      this.exerciseSessionTracking.trackEvent('listen_first_prompt_shown', {}, {
         guest_begin_attempt_count: context.guestBeginAttemptCount ?? 0,
       });
       this.listenFirstTourService.prompt(
         '#newsAudio',
-        () => this.exerciseAudioController.playAudioFromListenFirstPrompt(this.newsAudioComponentRef),
+        () => {
+          this.exerciseAudioController.playAudioFromListenFirstPrompt(this.newsAudioComponentRef);
+        },
         () => this.completeExerciseStart(context, 'skip_listen_first_prompt'),
       );
       return;
@@ -542,16 +591,24 @@ export class ListenAndWriteComponent implements OnDestroy {
     context: models.BeginExerciseContext,
     startMode: 'audio_already_completed' | 'skip_listen_first_prompt' | 'direct_start',
   ): void {
+    const guestPrompt = this.guestExerciseLoginPrompt.evaluateAfterExerciseStarted(context);
+    const startedContext = guestPrompt.context;
+
     this.exerciseSessionTracking.trackEvent('exercise_started', {
       start_mode: startMode,
-      guest_login_modal_shown_before_start: context.guestLoginModalShownBeforeStart,
+      guest_login_modal_shown_after_start: guestPrompt.decision.shouldShow,
       audio_url_expires_at_utc: this.exerciseAudioAccess.getAudioExpiresAtUtc() ?? '',
     }, {
-      guest_begin_attempt_count: context.guestBeginAttemptCount ?? 0,
+      guest_begin_attempt_count: startedContext.guestBeginAttemptCount ?? 0,
     });
     this.trackExerciseStart();
     this.setNewState('exercise');
+    this.exerciseAudioController.pauseAndResetAudio(this.newsAudioComponentRef);
     this.browserService.scrollToTop();
+
+    if (guestPrompt.decision.shouldShow) {
+      this.guestExerciseLoginPrompt.open(startedContext);
+    }
   }
 
   openProUpgradeModal(accessStatus: string = constants.proRequiredAccess): void {
@@ -704,6 +761,7 @@ export class ListenAndWriteComponent implements OnDestroy {
   }
 
   private trackExerciseStart(): void {
+    this.postCompletionRetention.recordExerciseStart(this.exerciseId);
     if (this.shouldResetCompletedStateOnNextStart) {
       this.shouldResetCompletedStateOnNextStart = false;
       this.exerciseProgressTracking.trackStart(this.proposition(), { resetCompletedState: true });
@@ -781,8 +839,56 @@ export class ListenAndWriteComponent implements OnDestroy {
     this.exerciseProgressTracking.trackComplete(proposition, result);
     this.onSaveExerciseState();
     this.setNewState('results');
+    this.exerciseFeedbackFlow.resetPostCompletionFlow();
+    this.hasTrackedPostCompletionExitModalOpen = false;
     this.browserService.scrollToTop();
     this.scheduleAnonymousSampleResultsTour(result);
+    this.postCompletionRetention.loadAfterCompletion(
+      this.exerciseId,
+      result.accuracyPercentage,
+    );
+  }
+
+  private syncPostCompletionEngagement(): void {
+    this.postCompletionRetention.sync({
+      exerciseId: this.exerciseId,
+      accuracyPercentage: this.result()?.accuracyPercentage,
+      hasProposition: Boolean(this.proposition()),
+      isResults: this.exerciseState() === 'results',
+    });
+  }
+
+  onStartRecommendedExercise(): void {
+    const navigation = this.postCompletionRetention.acceptRecommendedNavigation();
+    if (!navigation) {
+      return;
+    }
+
+    this.exerciseSessionTracking.endSession('navigate_to_recommended_exercise');
+    void this.router.navigate(['/english-writing-exercise', navigation.exerciseId], {
+      state: {
+        initialProposition: navigation.initialProposition,
+        exerciseAttribution: navigation.attribution,
+      },
+    });
+  }
+
+  async onSchedulePracticeReminder(dueAtUtc: string): Promise<void> {
+    const scheduled = await this.postCompletionRetention.scheduleReminder(dueAtUtc);
+    if (scheduled) {
+      this.exerciseFeedbackFlow.continueAfterReminder();
+    }
+  }
+
+  onPracticeNowInstead(): void {
+    this.exerciseSessionTracking.trackEvent('post_completion_exit_modal_practice_now');
+    this.exerciseFeedbackFlow.cancelPendingLeaveAndStay();
+    this.onStartRecommendedExercise();
+  }
+
+  onLeaveWithoutReminder(): void {
+    this.exerciseSessionTracking.trackEvent('post_completion_exit_modal_left_without_reminder');
+    this.exerciseFeedbackFlow.continueAfterReminder();
   }
 
   private scheduleAnonymousSampleResultsTour(result: TextComparisonResult): void {
@@ -943,20 +1049,26 @@ export class ListenAndWriteComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.postCompletionRetention.destroy();
     this.exerciseFeedbackFlow.destroy();
     this.exerciseSessionTracking.endSession('component_destroyed');
     this.exerciseAudioController.reset();
   }
 
   canDeactivateFromRoute(): boolean | Promise<boolean> {
-    return this.exerciseFeedbackFlow.canDeactivateFromRoute(this.exerciseState());
+    const result = this.exerciseFeedbackFlow.canDeactivateFromRoute(
+      this.exerciseState(),
+      { offerPracticeReminder: this.postCompletionRetention.shouldOfferPracticeReminder() },
+    );
+    this.trackPostCompletionModalShownIfNeeded();
+    return result;
   }
 
   onTryAgain() {
     this.exerciseSessionTracking.trackEvent('exercise_post_submit_click', {
       action: 'try_again'
     });
-    this.attemptLeaveResults(() => this.resetExerciseForTryAgain());
+    this.resetExerciseForTryAgain();
   }
 
   onFindAnotherExercise() {
@@ -1282,7 +1394,22 @@ export class ListenAndWriteComponent implements OnDestroy {
   }
 
   private attemptLeaveResults(action: () => void): void {
-    this.exerciseFeedbackFlow.attemptLeaveResults(this.exerciseState(), action);
+    this.exerciseFeedbackFlow.attemptLeaveResults(
+      this.exerciseState(),
+      { offerPracticeReminder: this.postCompletionRetention.shouldOfferPracticeReminder() },
+      action,
+    );
+    this.trackPostCompletionModalShownIfNeeded();
+  }
+
+  private trackPostCompletionModalShownIfNeeded(): void {
+    if (!this.isPracticeReminderModalOpen() || this.hasTrackedPostCompletionExitModalOpen) {
+      return;
+    }
+
+    this.hasTrackedPostCompletionExitModalOpen = true;
+    this.exerciseSessionTracking.trackEvent('post_completion_exit_modal_opened');
+    this.postCompletionRetention.recordExitModalShown();
   }
 
   private resetExerciseForTryAgain(): void {
@@ -1294,6 +1421,9 @@ export class ListenAndWriteComponent implements OnDestroy {
     this.initialText.set(null);
     this.initialAutoPause.set(null);
     this.result.set(null);
+    this.postCompletionRetention.resetResults();
+    this.exerciseFeedbackFlow.resetPostCompletionFlow();
+    this.hasTrackedPostCompletionExitModalOpen = false;
     this.shouldResetCompletedStateOnNextStart = true;
     if (this.newsAudioComponentRef?.audioRef?.nativeElement) {
       this.newsAudioComponentRef.audioRef.nativeElement.currentTime = 0;

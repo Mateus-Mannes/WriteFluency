@@ -150,8 +150,10 @@
                 </section>
             }
 
-            <button class="final-action-btn text-body" type="button" id="exercise-try-again" (click)="onTryAgain()">Try Again</button>
-            <button class="final-action-btn text-body" type="button" id="exercise-find-another" (click)="onFindAnotherExercise()">Find Another Exercise</button>
+            <div class="exercise-results-secondary-actions">
+                <button class="final-action-btn final-action-btn--secondary text-body" type="button" id="exercise-try-again" (click)="onTryAgain()">Try Again</button>
+                <button class="final-action-btn final-action-btn--secondary text-body" type="button" id="exercise-find-another" (click)="onFindAnotherExercise()">Browse exercises</button>
+            </div>
         </div>
     }
 
@@ -199,14 +201,31 @@
     </div>
 }
 
-<app-feedback-modal
-    [isOpen]="isFeedbackModalOpen()"
-    (dismissed)="onFeedbackDismissed($event)"
-    (submitted)="onFeedbackSubmitted($event)"
-    (interaction)="onFeedbackInteraction($event)"
-    (closedAfterSubmit)="onFeedbackClosedAfterSubmit()"
-    (findAnotherExercise)="onFeedbackFindAnotherExercise()">
-</app-feedback-modal>
+@if (isPostCompletionModalOpen()) {
+    <div class="post-completion-modal-backdrop">
+        @if (isPracticeReminderModalOpen()) {
+            <app-practice-reminder-modal
+                [recommendation]="postCompletionRetention.recommendation()"
+                [isLoading]="postCompletionRetention.isRecommendationLoading()"
+                [reminderState]="postCompletionRetention.reminderState()"
+                [reminderStatusMessage]="postCompletionRetention.reminderStatusMessage()"
+                (practiceNow)="onPracticeNowInstead()"
+                (remindTomorrow)="onSchedulePracticeReminder($event)"
+                (leaveWithoutReminder)="onLeaveWithoutReminder()">
+            </app-practice-reminder-modal>
+        } @else {
+            <app-feedback-modal
+                [isOpen]="isFeedbackModalOpen()"
+                [embedded]="true"
+                (dismissed)="onFeedbackDismissed($event)"
+                (submitted)="onFeedbackSubmitted($event)"
+                (interaction)="onFeedbackInteraction($event)"
+                (closedAfterSubmit)="onFeedbackClosedAfterSubmit()"
+                (findAnotherExercise)="onFeedbackFindAnotherExercise()">
+            </app-feedback-modal>
+        }
+    </div>
+}
 
 <app-tutorial-video-modal
     [isOpen]="isTutorialVideoModalOpen()"

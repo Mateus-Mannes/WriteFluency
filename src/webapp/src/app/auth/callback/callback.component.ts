@@ -96,7 +96,6 @@ export class CallbackComponent implements OnInit {
     const email = this.authSessionStore.email();
     this.guestProgressTransfer.resolveSuccessfulLogin(
       this.callbackSource,
-      isNewUser,
       this.authSessionStore.userId(),
     );
     if (isNewUser && email) {

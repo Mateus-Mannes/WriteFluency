@@ -9,11 +9,13 @@ using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using WriteFluency.Users.WebApi.Authentication;
 using WriteFluency.Users.WebApi.Billing;
 using WriteFluency.Users.WebApi.Data;
 using WriteFluency.Users.WebApi.Email;
 using WriteFluency.Users.WebApi.Options;
+using WriteFluency.Users.WebApi.PracticeReminders;
 using WriteFluency.Users.WebApi.Support;
 
 namespace WriteFluency.Users.WebApi.Configuration;
@@ -51,6 +53,25 @@ public static class UsersServiceCollectionExtensions
             .Validate(options => options.Port > 0, "SMTP port must be greater than zero")
             .Validate(options => !string.IsNullOrWhiteSpace(options.FromEmail), "SMTP from email is required")
             .Validate(options => !string.IsNullOrWhiteSpace(options.MessageIdDomain), "SMTP message ID domain is required")
+            .ValidateOnStart();
+
+        services.AddOptions<LifecycleSmtpOptions>()
+            .Bind(configuration.GetSection(LifecycleSmtpOptions.SectionName))
+            .Validate(options => !string.IsNullOrWhiteSpace(options.Host), "Lifecycle SMTP host is required")
+            .Validate(options => options.Port > 0, "Lifecycle SMTP port must be greater than zero")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.FromEmail), "Lifecycle SMTP from email is required")
+            .Validate(options => !string.IsNullOrWhiteSpace(options.MessageIdDomain), "Lifecycle SMTP message ID domain is required")
+            .ValidateOnStart();
+
+        services.AddOptions<PracticeReminderOptions>()
+            .Bind(configuration.GetSection(PracticeReminderOptions.SectionName))
+            .Validate(options => IsAbsoluteHttpUrl(options.WebAppBaseUrl), "Practice reminder web app base URL must be an absolute HTTP(S) URL")
+            .Validate(options => IsAbsoluteHttpUrl(options.PublicApiBaseUrl), "Practice reminder public API base URL must be an absolute HTTP(S) URL")
+            .Validate(options => options.PollIntervalSeconds > 0, "Practice reminder poll interval must be greater than zero")
+            .Validate(options => options.BatchSize is > 0 and <= 500, "Practice reminder batch size must be between 1 and 500")
+            .Validate(options => options.LeaseMinutes > 0, "Practice reminder lease duration must be greater than zero")
+            .Validate(options => options.LinkLifetimeDays > 0, "Practice reminder link lifetime must be greater than zero")
+            .Validate(options => options.UnsubscribeLifetimeDays > 0, "Practice reminder unsubscribe lifetime must be greater than zero")
             .ValidateOnStart();
 
         services.AddOptions<PasswordlessOtpOptions>()
@@ -196,12 +217,15 @@ public static class UsersServiceCollectionExtensions
         services.AddScoped<IStripeBillingClient, StripeBillingClient>();
         services.AddScoped<BillingSubscriptionSynchronizer>();
         services.AddScoped<StripeWebhookProcessor>();
+        services.AddScoped<PracticeReminderDispatchService>();
 
         services.AddSingleton<ILoginGeoLocationDataSource, MaxMindGeoLocationDataSource>();
         services.AddSingleton<ILoginGeoLookupService, LoginGeoLookupService>();
 
         services.AddSingleton<IAppEmailSender, SmtpAppEmailSender>();
         services.AddSingleton<IEmailSender<ApplicationUser>, IdentityEmailSender>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<PracticeReminderTokenService>();
         services.AddSingleton<TokenCredential>(_ => tokenCredential);
 
         return services;
@@ -354,6 +378,15 @@ public static class UsersServiceCollectionExtensions
         }
 
         return (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && string.IsNullOrEmpty(uri.Fragment);
+    }
+
+    private static bool IsAbsoluteHttpUrl(string? value)
+    {
+        return !string.IsNullOrWhiteSpace(value)
+            && Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && string.IsNullOrEmpty(uri.Query)
             && string.IsNullOrEmpty(uri.Fragment);
     }
 

@@ -33,8 +33,8 @@ export class ListenFirstTourService {
     const steps = [
       {
         id: 'listen-first',
-        title: 'Before you start',
-        text: 'Do you want to listen to the full audio before starting the exercise?',
+        title: 'A quick tip',
+        text: 'For the best results, we recommend listening to the audio before you begin. If you\u2019re ready, you can also jump straight into the exercise.',
         classes: 'wf-tour',
         attachTo: { element: anchorSelector, on: 'top' },
         floatingUIOptions: {
@@ -46,7 +46,7 @@ export class ListenFirstTourService {
         modalOverlayOpeningRadius: 16,
         buttons: [
           {
-            text: 'Yes, play audio',
+            text: 'Keep listening',
             classes: 'wf-primary',
             action: () => {
               this.exerciseSessionTracking.trackEvent('listen_first_choice', {
@@ -57,7 +57,7 @@ export class ListenFirstTourService {
             },
           },
           {
-            text: 'No, start now',
+            text: 'Start exercise now',
             classes: 'wf-secondary',
             action: () => {
               this.exerciseSessionTracking.trackEvent('listen_first_choice', {

@@ -241,11 +241,6 @@ export class ExerciseTourService {
               classes: 'wf-secondary',
               action: () => this.shepherd.back(),
             },
-            {
-              text: 'Skip',
-              classes: 'wf-secondary',
-              action: () => this.shepherd.cancel(),
-            },
           ],
         },
       ];
@@ -412,11 +407,6 @@ export class ExerciseTourService {
               text: 'Back',
               classes: 'wf-secondary',
               action: () => this.shepherd.back(),
-            },
-            {
-              text: 'Skip',
-              classes: 'wf-secondary',
-              action: () => this.shepherd.cancel(),
             },
           ],
         },

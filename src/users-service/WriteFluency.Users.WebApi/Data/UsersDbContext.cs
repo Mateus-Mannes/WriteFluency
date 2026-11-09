@@ -9,6 +9,8 @@ public class UsersDbContext(DbContextOptions<UsersDbContext> options)
     public DbSet<UserLoginActivity> UserLoginActivities => Set<UserLoginActivity>();
     public DbSet<UserFeedbackPromptState> UserFeedbackPromptStates => Set<UserFeedbackPromptState>();
     public DbSet<StripeWebhookEvent> StripeWebhookEvents => Set<StripeWebhookEvent>();
+    public DbSet<PracticeReminderCampaign> PracticeReminderCampaigns => Set<PracticeReminderCampaign>();
+    public DbSet<PracticeReminderDelivery> PracticeReminderDeliveries => Set<PracticeReminderDelivery>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -22,6 +24,9 @@ public class UsersDbContext(DbContextOptions<UsersDbContext> options)
                 .IsRequired();
 
             entity.Property(x => x.SubscriptionCancelAtPeriodEnd)
+                .HasDefaultValue(false);
+
+            entity.Property(x => x.PracticeReminderEmailsEnabled)
                 .HasDefaultValue(false);
 
             entity.Property(x => x.StripeCustomerId)
@@ -114,6 +119,41 @@ public class UsersDbContext(DbContextOptions<UsersDbContext> options)
 
             entity.Property(x => x.LastError)
                 .HasMaxLength(2000);
+        });
+
+        builder.Entity<PracticeReminderCampaign>(entity =>
+        {
+            entity.ToTable("PracticeReminderCampaigns");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.UserId).IsRequired();
+            entity.Property(x => x.AlgorithmVersion).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.CancellationReason).HasMaxLength(100);
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => x.UserId)
+                .IsUnique()
+                .HasFilter($"\"Status\" = '{PracticeReminderCampaignStatuses.Scheduled}'");
+            entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+        });
+
+        builder.Entity<PracticeReminderDelivery>(entity =>
+        {
+            entity.ToTable("PracticeReminderDeliveries");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.LastError).HasMaxLength(2000);
+            entity.HasOne(x => x.Campaign)
+                .WithMany(x => x.Deliveries)
+                .HasForeignKey(x => x.CampaignId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => new { x.CampaignId, x.Sequence }).IsUnique();
+            entity.HasIndex(x => new { x.Status, x.NextAttemptAtUtc, x.DueAtUtc });
+            entity.HasIndex(x => x.ProcessingLeaseUntilUtc);
         });
     }
 }

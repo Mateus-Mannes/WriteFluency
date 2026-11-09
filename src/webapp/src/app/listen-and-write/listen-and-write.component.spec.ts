@@ -12,6 +12,9 @@ import { FeedbackService } from './services/feedback.service';
 import { ResultsTourService } from './services/results-tour.service';
 import { TextComparisonsService } from 'src/api/listen-and-write';
 import { PropositionsService } from '../../api/listen-and-write/api/propositions.service';
+import { UserProgressApiService } from '../user/services/user-progress-api.service';
+import { NextExerciseRecommendationApiService } from '../retention/next-exercise-recommendation-api.service';
+import { PracticeReminderApiService } from '../retention/practice-reminder-api.service';
 import * as constants from './listen-and-write.constants';
 
 describe('ListenAndWriteComponent', () => {
@@ -25,6 +28,9 @@ describe('ListenAndWriteComponent', () => {
   let propositionsServiceMock: jasmine.SpyObj<PropositionsService>;
   let insightsMock: jasmine.SpyObj<Insights>;
   let resultsTourServiceMock: jasmine.SpyObj<ResultsTourService>;
+  let userProgressApiMock: jasmine.SpyObj<UserProgressApiService>;
+  let recommendationApiMock: jasmine.SpyObj<NextExerciseRecommendationApiService>;
+  let practiceReminderApiMock: jasmine.SpyObj<PracticeReminderApiService>;
   let exerciseProgressTrackingMock: {
     trackStart: jasmine.Spy;
     trackComplete: jasmine.Spy;
@@ -47,6 +53,38 @@ describe('ListenAndWriteComponent', () => {
       'ResultsTourService',
       ['maybeStartAnonymousSampleTour'],
     );
+    userProgressApiMock = jasmine.createSpyObj<UserProgressApiService>(
+      'UserProgressApiService',
+      ['items', 'attempts'],
+    );
+    userProgressApiMock.items.and.returnValue(of([]));
+    userProgressApiMock.attempts.and.returnValue(of([]));
+    recommendationApiMock = jasmine.createSpyObj<NextExerciseRecommendationApiService>(
+      'NextExerciseRecommendationApiService',
+      ['next'],
+    );
+    recommendationApiMock.next.and.returnValue(of({
+      recommendationId: '19d74acb-24d7-4ac0-b691-0f68a23ae6c0',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 1,
+      reasonCode: 'no_accessible_candidate',
+      rankingScore: null,
+      candidateCount: 0,
+      recommendation: null,
+    }));
+    practiceReminderApiMock = jasmine.createSpyObj<PracticeReminderApiService>(
+      'PracticeReminderApiService',
+      ['current', 'recordExerciseActivity', 'schedule', 'cancel'],
+    );
+    practiceReminderApiMock.current.and.returnValue(of(null));
+    practiceReminderApiMock.recordExerciseActivity.and.returnValue(of(undefined));
+    practiceReminderApiMock.schedule.and.returnValue(of({
+      reminderId: 'e6602167-e68b-4ff0-8c1f-70e35b5cd75d',
+      dueAtUtc: '2026-08-06T12:00:00Z',
+      status: 'scheduled',
+    }));
+    practiceReminderApiMock.cancel.and.returnValue(of(undefined));
     authSessionStoreMock = jasmine.createSpyObj<AuthSessionStore>(
       'AuthSessionStore',
       [
@@ -156,6 +194,18 @@ describe('ListenAndWriteComponent', () => {
           useValue: resultsTourServiceMock,
         },
         {
+          provide: UserProgressApiService,
+          useValue: userProgressApiMock,
+        },
+        {
+          provide: NextExerciseRecommendationApiService,
+          useValue: recommendationApiMock,
+        },
+        {
+          provide: PracticeReminderApiService,
+          useValue: practiceReminderApiMock,
+        },
+        {
           provide: TextComparisonsService,
           useValue: textComparisonsServiceMock,
         },
@@ -178,6 +228,417 @@ describe('ListenAndWriteComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('should load and render a signed-in recommendation using current result plus history', async () => {
+    authSessionStoreMock.isAuthenticated.and.returnValue(true);
+    userProgressApiMock.items.and.returnValue(of([{
+      exerciseId: 7,
+      status: 'completed',
+      exerciseTitle: 'Seen exercise',
+      subject: 'Business',
+      complexity: 'Beginner',
+      attemptCount: 1,
+      latestAccuracyPercentage: 0.88,
+      bestAccuracyPercentage: 0.88,
+      activeSeconds: 30,
+      startedAtUtc: '2026-08-04T12:00:00Z',
+      completedAtUtc: '2026-08-04T12:05:00Z',
+      updatedAtUtc: '2026-08-04T12:05:00Z',
+    }]));
+    userProgressApiMock.attempts.and.returnValue(of([{
+      attemptId: 'attempt-7',
+      exerciseId: 7,
+      accuracyPercentage: 0.88,
+      wordCount: 30,
+      originalWordCount: 35,
+      activeSeconds: 90,
+      createdAtUtc: '2026-08-04T12:05:00Z',
+      exerciseTitle: 'Seen exercise',
+      subject: 'Business',
+      complexity: 'Beginner',
+    }]));
+    recommendationApiMock.next.and.returnValue(of({
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'same_level_same_topic',
+      rankingScore: 95,
+      candidateCount: 8,
+      recommendation: {
+        id: 99,
+        title: 'Recommended practice',
+        topic: 'Business',
+        level: 'Beginner',
+        publishedOn: '2026-08-05T00:00:00Z',
+        imageFileId: null,
+        audioDurationSeconds: 52,
+        newsUrl: null,
+        requiresPro: false,
+      },
+    }));
+    component.exerciseId = 42;
+    component.proposition.set({ id: 42, title: 'Current exercise' } as any);
+
+    (component as any).applySubmitSuccess(component.proposition(), {
+      originalText: 'Original',
+      userText: 'Answer',
+      comparisons: [],
+      accuracyPercentage: 0.94,
+    }, 'Answer');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(recommendationApiMock.next).toHaveBeenCalledWith(jasmine.objectContaining({
+      topicMode: 'prefer_same',
+      excludedExerciseIds: [42, 7],
+      recentCompletions: [
+        { exerciseId: 42, accuracyPercentage: 0.94 },
+        { exerciseId: 7, accuracyPercentage: 0.88 },
+      ],
+    }));
+    expect(fixture.nativeElement.querySelector('.next-exercise-panel')).toBeNull();
+
+    component.onFindAnotherExercise();
+    fixture.detectChanges();
+    const panel = fixture.nativeElement.querySelector('.next-exercise-panel');
+    expect(panel?.textContent).toContain('Recommended practice');
+    expect(panel?.textContent).toContain('Remind me tomorrow');
+  });
+
+  it('should schedule and cancel a reminder for the displayed recommendation', async () => {
+    const tracking = (component as any).exerciseSessionTracking;
+    const trackEvent = spyOn(tracking, 'trackEvent');
+    component.postCompletionRetention.recommendation.set({
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'same_level_same_topic',
+      rankingScore: 95,
+      candidateCount: 8,
+      recommendation: {
+        id: 99,
+        title: 'Recommended practice',
+        topic: 'Business',
+        level: 'Beginner',
+        publishedOn: '2026-08-05T00:00:00Z',
+        imageFileId: null,
+        audioDurationSeconds: 52,
+        newsUrl: null,
+        requiresPro: false,
+      },
+    });
+    practiceReminderApiMock.recordExerciseActivity.calls.reset();
+
+    const dueAtUtc = '2026-08-06T11:50:00Z';
+    await component.postCompletionRetention.scheduleReminder(dueAtUtc);
+
+    expect(trackEvent).toHaveBeenCalledWith('practice_reminder_cta_clicked', {
+      recommendation_id: '9637185a-c027-40fa-ac73-23c34445220b',
+      recommendation_algorithm_version: 'next-exercise-v1',
+      source_exercise_id: '42',
+      recommended_exercise_id: '99',
+      reason_code: 'same_level_same_topic',
+      source: 'results_exit_modal',
+    });
+    expect(practiceReminderApiMock.schedule).toHaveBeenCalledWith({
+      sourceExerciseId: 42,
+      recommendedExerciseId: 99,
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      dueAtUtc,
+    });
+    expect(component.postCompletionRetention.reminderState()).toBe('scheduled');
+    expect(practiceReminderApiMock.recordExerciseActivity).not.toHaveBeenCalled();
+
+    await component.postCompletionRetention.cancelReminder();
+
+    expect(practiceReminderApiMock.cancel).toHaveBeenCalled();
+    expect(component.postCompletionRetention.reminderState()).toBe('idle');
+  });
+
+  it('should track a reminder CTA impression when a recommendation makes it available', () => {
+    const tracking = (component as any).exerciseSessionTracking;
+    const trackEvent = spyOn(tracking, 'trackEvent');
+    const response = {
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'same_level_same_topic' as const,
+      rankingScore: 95,
+      candidateCount: 8,
+      recommendation: {
+        id: 99,
+        title: 'Recommended practice',
+        topic: 'Business',
+        level: 'Beginner',
+        publishedOn: '2026-08-05T00:00:00Z',
+        imageFileId: null,
+        audioDurationSeconds: 52,
+        newsUrl: null,
+        requiresPro: false,
+      },
+    };
+
+    (component.postCompletionRetention as any).applyRecommendationResponse(response);
+    component.postCompletionRetention.recordExitModalShown();
+
+    expect(trackEvent).toHaveBeenCalledWith('practice_reminder_cta_shown', {
+      recommendation_id: '9637185a-c027-40fa-ac73-23c34445220b',
+      recommendation_algorithm_version: 'next-exercise-v1',
+      source_exercise_id: '42',
+      recommended_exercise_id: '99',
+      reason_code: 'same_level_same_topic',
+      source: 'results_exit_modal',
+    });
+  });
+
+  it('should not track a reminder CTA impression when a reminder is already scheduled', () => {
+    const tracking = (component as any).exerciseSessionTracking;
+    const trackEvent = spyOn(tracking, 'trackEvent');
+    component.postCompletionRetention.reminderState.set('scheduled');
+
+    (component.postCompletionRetention as any).applyRecommendationResponse({
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'same_level_same_topic',
+      rankingScore: 95,
+      candidateCount: 8,
+      recommendation: {
+        id: 99,
+        title: 'Recommended practice',
+        topic: 'Business',
+        level: 'Beginner',
+        publishedOn: '2026-08-05T00:00:00Z',
+        imageFileId: null,
+        audioDurationSeconds: 52,
+        newsUrl: null,
+        requiresPro: false,
+      },
+    });
+    component.postCompletionRetention.recordExitModalShown();
+
+    expect(trackEvent.calls.allArgs().some(args => args[0] === 'practice_reminder_cta_shown'))
+      .toBeFalse();
+  });
+
+  it('should ignore a late reminder response after Try Again invalidates engagement work', async () => {
+    const scheduleResponse$ = new Subject<any>();
+    const tracking = (component as any).exerciseSessionTracking;
+    const trackEvent = spyOn(tracking, 'trackEvent');
+    component.exerciseId = 42;
+    component.exerciseState.set('results');
+    component.postCompletionRetention.recommendation.set({
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'same_level_same_topic',
+      rankingScore: 95,
+      candidateCount: 8,
+      recommendation: {
+        id: 99,
+        title: 'Recommended practice',
+        topic: 'Business',
+        level: 'Beginner',
+        publishedOn: '2026-08-05T00:00:00Z',
+        imageFileId: null,
+        audioDurationSeconds: 52,
+        newsUrl: null,
+        requiresPro: false,
+      },
+    });
+    practiceReminderApiMock.schedule.and.returnValue(scheduleResponse$);
+
+    const scheduling = component.postCompletionRetention.scheduleReminder('2026-08-06T11:50:00Z');
+    expect(component.postCompletionRetention.reminderState()).toBe('scheduling');
+
+    component.onTryAgain();
+    scheduleResponse$.next({
+      reminderId: 'e6602167-e68b-4ff0-8c1f-70e35b5cd75d',
+      dueAtUtc: '2026-08-06T12:00:00Z',
+      status: 'scheduled',
+    });
+    scheduleResponse$.complete();
+    await scheduling;
+
+    expect(component.postCompletionRetention.reminderState()).toBe('idle');
+    expect(component.postCompletionRetention.scheduledReminderId()).toBeNull();
+    expect(trackEvent.calls.allArgs().some(args => args[0] === 'practice_reminder_scheduled'))
+      .toBeFalse();
+  });
+
+  it('should not show the exit reminder prompt when a reminder is already scheduled', async () => {
+    authSessionStoreMock.isAuthenticated.and.returnValue(true);
+    practiceReminderApiMock.current.and.returnValue(of({
+      reminderId: '0a97f6da-343f-4786-bc87-3bbf7dadb46e',
+      dueAtUtc: '2026-08-06T12:00:00Z',
+      status: 'scheduled',
+      sourceExerciseId: 7,
+      recommendedExerciseId: 8,
+      recommendationId: 'af932298-01f0-40a9-af8f-afbf1d9a7d90',
+      algorithmVersion: 'next-exercise-v1',
+    }));
+    recommendationApiMock.next.and.returnValue(of({
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'no_accessible_candidate',
+      rankingScore: null,
+      candidateCount: 0,
+      recommendation: null,
+    }));
+    component.exerciseId = 42;
+    component.proposition.set({ id: 42, title: 'Current exercise' } as any);
+
+    (component as any).applySubmitSuccess(component.proposition(), {
+      originalText: 'Original',
+      userText: 'Answer',
+      comparisons: [],
+      accuracyPercentage: 0.8,
+    }, 'Answer');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.postCompletionRetention.recommendation()).toBeNull();
+    expect(component.postCompletionRetention.scheduledReminderId()).toBe('0a97f6da-343f-4786-bc87-3bbf7dadb46e');
+    expect(component.postCompletionRetention.shouldOfferPracticeReminder()).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.next-exercise-panel')).toBeNull();
+  });
+
+  it('should attribute cancellation to the scheduled campaign rather than a new recommendation', async () => {
+    const tracking = (component as any).exerciseSessionTracking;
+    const trackEvent = spyOn(tracking, 'trackEvent');
+    component.postCompletionRetention.reminderState.set('scheduled');
+    component.postCompletionRetention.scheduledReminderId.set('0a97f6da-343f-4786-bc87-3bbf7dadb46e');
+    (component.postCompletionRetention as any).scheduledReminderRecommendationId
+      .set('af932298-01f0-40a9-af8f-afbf1d9a7d90');
+    component.postCompletionRetention.recommendation.set({
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'no_accessible_candidate',
+      rankingScore: null,
+      candidateCount: 0,
+      recommendation: null,
+    });
+
+    await component.postCompletionRetention.cancelReminder();
+
+    expect(trackEvent).toHaveBeenCalledWith('practice_reminder_cancelled', {
+      reminder_id: '0a97f6da-343f-4786-bc87-3bbf7dadb46e',
+      recommendation_id: 'af932298-01f0-40a9-af8f-afbf1d9a7d90',
+      source: 'results_panel',
+    });
+    expect(component.postCompletionRetention.scheduledReminderId()).toBeNull();
+    expect((component.postCompletionRetention as any).scheduledReminderRecommendationId()).toBeNull();
+  });
+
+  it('should not schedule a reminder while a topic change is in flight', async () => {
+    const currentRecommendation = {
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'same_level_same_topic' as const,
+      rankingScore: 95,
+      candidateCount: 8,
+      recommendation: {
+        id: 99,
+        title: 'Recommended practice',
+        topic: 'Business',
+        level: 'Beginner',
+        publishedOn: '2026-08-05T00:00:00Z',
+        imageFileId: null,
+        audioDurationSeconds: 52,
+        newsUrl: null,
+        requiresPro: false,
+      },
+    };
+    const changeTopicResponse$ = new Subject<any>();
+    component.exerciseId = 42;
+    component.exerciseState.set('results');
+    component.postCompletionRetention.activateRoute(42);
+    (component.postCompletionRetention as any).resultsActive = true;
+    component.postCompletionRetention.recommendation.set(currentRecommendation);
+    (component.postCompletionRetention as any).recommendationHistoryContext = {
+      recentCompletions: [{ exerciseId: 42, accuracyPercentage: 0.9 }],
+      excludedExerciseIds: [42],
+    };
+    recommendationApiMock.next.and.returnValue(changeTopicResponse$);
+    practiceReminderApiMock.schedule.calls.reset();
+
+    const topicChange = component.postCompletionRetention.changeTopic();
+    await component.postCompletionRetention.scheduleReminder('2026-08-06T11:50:00Z');
+
+    expect(component.postCompletionRetention.isChangingTopic()).toBeTrue();
+    expect(practiceReminderApiMock.schedule).not.toHaveBeenCalled();
+
+    changeTopicResponse$.next({
+      ...currentRecommendation,
+      recommendationId: '961678e1-ce21-4100-bbaa-8c2dc618b7f8',
+      reasonCode: 'no_accessible_candidate',
+      rankingScore: null,
+      candidateCount: 0,
+      recommendation: null,
+    });
+    changeTopicResponse$.complete();
+    await topicChange;
+  });
+
+  it('should keep the displayed recommendation in a capped change-topic exclusion list', async () => {
+    const currentRecommendation = {
+      recommendationId: '9637185a-c027-40fa-ac73-23c34445220b',
+      algorithmVersion: 'next-exercise-v1',
+      generatedAtUtc: '2026-08-05T12:00:00Z',
+      sourceExerciseId: 42,
+      reasonCode: 'same_level_same_topic' as const,
+      rankingScore: 95,
+      candidateCount: 8,
+      recommendation: {
+        id: 999,
+        title: 'Displayed recommendation',
+        topic: 'Business',
+        level: 'Beginner',
+        publishedOn: '2026-08-05T00:00:00Z',
+        imageFileId: null,
+        audioDurationSeconds: 52,
+        newsUrl: null,
+        requiresPro: false,
+      },
+    };
+    component.exerciseId = 42;
+    component.exerciseState.set('results');
+    component.postCompletionRetention.activateRoute(42);
+    (component.postCompletionRetention as any).resultsActive = true;
+    component.postCompletionRetention.recommendation.set(currentRecommendation);
+    (component.postCompletionRetention as any).recommendationHistoryContext = {
+      recentCompletions: [{ exerciseId: 42, accuracyPercentage: 0.9 }],
+      excludedExerciseIds: Array.from({ length: 300 }, (_, index) => index + 1),
+    };
+    recommendationApiMock.next.and.returnValue(of({
+      ...currentRecommendation,
+      recommendationId: '961678e1-ce21-4100-bbaa-8c2dc618b7f8',
+      reasonCode: 'no_accessible_candidate',
+      rankingScore: null,
+      candidateCount: 0,
+      recommendation: null,
+    }));
+
+    await component.postCompletionRetention.changeTopic();
+
+    const request = recommendationApiMock.next.calls.mostRecent().args[0];
+    expect(request.excludedExerciseIds.length).toBe(300);
+    expect(request.excludedExerciseIds[0]).toBe(999);
+    expect(request.excludedExerciseIds).toContain(999);
+    expect(request.excludedExerciseIds).not.toContain(300);
   });
 
   it('should treat tutorial as first-time when local key is missing and session is reliably unauthenticated', () => {
@@ -941,7 +1402,7 @@ describe('ListenAndWriteComponent', () => {
 
     const guestProgressTransfer = TestBed.inject(GuestExerciseProgressTransferService);
     guestProgressTransfer.request(17);
-    guestProgressTransfer.resolveSuccessfulLogin('results_save_cta', true, 'user-1');
+    guestProgressTransfer.resolveSuccessfulLogin('results_save_cta', 'user-1');
 
     await component.restoreExerciseState();
 
@@ -963,6 +1424,20 @@ describe('ListenAndWriteComponent', () => {
 
     expect(exerciseProgressTrackingMock.loadState).toHaveBeenCalledTimes(1);
     expect(exerciseProgressTrackingMock.loadState).toHaveBeenCalledWith(77);
+  });
+
+  it('should record authenticated reminder activity once on route entry before exercise start', async () => {
+    authSessionStoreMock.isAuthenticated.and.returnValue(true);
+    authSessionStoreMock.hasReliableSessionState.and.returnValue(true);
+    practiceReminderApiMock.recordExerciseActivity.calls.reset();
+    spyOn(component, 'loadProposition').and.stub();
+
+    routeParams$.next({ id: '77' });
+    await fixture.whenStable();
+    (component.postCompletionRetention as any).recordRouteEntryActivityIfNeeded();
+
+    expect(practiceReminderApiMock.recordExerciseActivity).toHaveBeenCalledOnceWith(77);
+    expect(exerciseProgressTrackingMock.trackStart).not.toHaveBeenCalled();
   });
 
   it('should reset the rendered state before restoring a different exercise route', async () => {
@@ -1275,20 +1750,64 @@ describe('ListenAndWriteComponent', () => {
       audioRef: { nativeElement: { currentTime: 12 } },
     } as any;
     const listenFirstTour = (component as any).listenFirstTourService;
+    let playFullAudio: (() => void) | null = null;
     const promptSpy = spyOn(listenFirstTour, 'prompt').and.callFake((
       _anchor: string,
       onListen: () => void,
       _onSkip: () => void,
-    ) => onListen());
+    ) => {
+      playFullAudio = onListen;
+    });
 
     component.beginExercise();
 
     expect(pauseAudio).toHaveBeenCalled();
-    expect(resetAudioToStart).toHaveBeenCalled();
+    expect(resetAudioToStart).not.toHaveBeenCalled();
     expect(promptSpy).toHaveBeenCalledWith('#newsAudio', jasmine.any(Function), jasmine.any(Function));
+    expect(playAudio).not.toHaveBeenCalled();
+    expect(component.exerciseState()).toBe('intro');
+    expect(component.isGuestLoginModalOpen()).toBeFalse();
+    expect(window.localStorage.getItem(constants.guestBeginAttemptCountStorageKey)).toBeNull();
+    expect(exerciseProgressTrackingMock.trackStart).not.toHaveBeenCalled();
+
+    playFullAudio!();
+
+    expect(resetAudioToStart).not.toHaveBeenCalled();
     expect(playAudio).toHaveBeenCalled();
     expect(component.exerciseState()).toBe('intro');
-    expect(exerciseProgressTrackingMock.trackStart).not.toHaveBeenCalled();
+  });
+
+  it('should treat the last 10 seconds as completed and start without the listen-first prompt', () => {
+    authSessionStoreMock.isAuthenticated.and.returnValue(false);
+    authSessionStoreMock.hasReliableSessionState.and.returnValue(true);
+    authSessionStoreMock.listenWriteTutorialCompleted.and.returnValue(null);
+    window.localStorage.removeItem(constants.listenWriteFirstTimeKey);
+    const pauseAudio = jasmine.createSpy('pauseAudio');
+    const resetAudioToStart = jasmine.createSpy('resetAudioToStart');
+    component.exerciseId = 45;
+    component.exerciseState.set('intro');
+    component.proposition.set({ id: 45, title: 'Exercise 45' } as any);
+    component.exerciseAudioUrl.set('https://minio.test/propositions/audio.mp3?signature=test');
+    component.newsAudioComponent = {
+      audioEnded: false,
+      pauseAudio,
+      resetAudioToStart,
+      playAudio: jasmine.createSpy('playAudio'),
+      audioRef: { nativeElement: { duration: 50, currentTime: 40 } },
+    } as any;
+    const listenFirstTour = (component as any).listenFirstTourService;
+    const promptSpy = spyOn(listenFirstTour, 'prompt');
+
+    component.beginExercise();
+
+    expect(promptSpy).not.toHaveBeenCalled();
+    expect(component.exerciseState()).toBe('exercise');
+    expect(pauseAudio).toHaveBeenCalled();
+    expect(resetAudioToStart).toHaveBeenCalled();
+    expect(window.localStorage.getItem(constants.guestBeginAttemptCountStorageKey)).toBe('1');
+    expect(exerciseProgressTrackingMock.trackStart).toHaveBeenCalledWith(
+      jasmine.objectContaining({ id: 45 }),
+    );
   });
 
   it('should start the exercise when first-time users skip the listen-first prompt', () => {
@@ -1317,12 +1836,15 @@ describe('ListenAndWriteComponent', () => {
     component.beginExercise();
 
     expect(component.exerciseState()).toBe('exercise');
+    expect(component.newsAudioComponent.resetAudioToStart).toHaveBeenCalled();
+    expect(window.localStorage.getItem(constants.guestBeginAttemptCountStorageKey)).toBe('1');
+    expect(component.isGuestLoginModalOpen()).toBeFalse();
     expect(exerciseProgressTrackingMock.trackStart).toHaveBeenCalledWith(
       jasmine.objectContaining({ id: 46 }),
     );
   });
 
-  it('should show guest login modal on second begin attempt when user is not authenticated', () => {
+  it('should show guest login modal after the second exercise actually starts', () => {
     authSessionStoreMock.isAuthenticated.and.returnValue(false);
     window.localStorage.setItem(constants.listenWriteFirstTimeKey, 'false');
 
@@ -1343,10 +1865,11 @@ describe('ListenAndWriteComponent', () => {
     component.beginExercise();
 
     expect(component.isGuestLoginModalOpen()).toBeTrue();
-    expect(component.exerciseState()).toBe('intro');
+    expect(component.exerciseState()).toBe('exercise');
+    expect(window.localStorage.getItem(constants.guestBeginAttemptCountStorageKey)).toBe('2');
   });
 
-  it('should continue exercise start when guest chooses continue as guest in begin modal', () => {
+  it('should dismiss the guest modal without starting the exercise twice', () => {
     authSessionStoreMock.isAuthenticated.and.returnValue(false);
     window.localStorage.setItem(constants.listenWriteFirstTimeKey, 'false');
     window.localStorage.setItem(constants.guestBeginAttemptCountStorageKey, '1');
@@ -1362,11 +1885,14 @@ describe('ListenAndWriteComponent', () => {
 
     component.beginExercise();
     expect(component.isGuestLoginModalOpen()).toBeTrue();
+    expect(component.exerciseState()).toBe('exercise');
+    expect(exerciseProgressTrackingMock.trackStart).toHaveBeenCalledTimes(1);
 
     component.onGuestLoginModalContinueAsGuest();
 
     expect(component.isGuestLoginModalOpen()).toBeFalse();
     expect(component.exerciseState()).toBe('exercise');
+    expect(exerciseProgressTrackingMock.trackStart).toHaveBeenCalledTimes(1);
   });
 
   it('should send reset-completed-state intent only when starting after try again', () => {
@@ -1389,6 +1915,7 @@ describe('ListenAndWriteComponent', () => {
       jasmine.objectContaining({ id: 91 }),
       { resetCompletedState: true },
     );
+    expect(practiceReminderApiMock.recordExerciseActivity).toHaveBeenCalledWith(91);
 
     component.setNewState('intro');
     component.beginExercise();
@@ -1415,13 +1942,17 @@ describe('ListenAndWriteComponent', () => {
 
     const router = (component as any).router;
     const navigateSpy = spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
+    const guestProgressTransfer = TestBed.inject(GuestExerciseProgressTransferService);
+    const requestActiveExerciseSpy = spyOn(guestProgressTransfer, 'requestActiveExercise').and.callThrough();
 
     component.beginExercise();
     expect(component.isGuestLoginModalOpen()).toBeTrue();
+    expect(component.exerciseState()).toBe('exercise');
 
     component.onGuestLoginModalSignIn();
 
     expect(component.isGuestLoginModalOpen()).toBeFalse();
+    expect(requestActiveExerciseSpy).toHaveBeenCalledWith(99);
     expect(navigateSpy).toHaveBeenCalledWith(['/auth/login'], {
       queryParams: {
         returnUrl: '/english-writing-exercise/99',

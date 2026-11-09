@@ -20,6 +20,10 @@ public class PropositionEndpointGroup : IEndpointMapper
             .Produces<PreviewExerciseAccessResultDto>();
         group.MapGet("/exercises", GetExercisesAsync)
             .Produces<PagedResultDto<ExerciseListItemDto>>();
+        group.MapPost("/recommendations/next", GetNextExerciseRecommendationAsync)
+            .Produces<NextExerciseRecommendationDto>()
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized);
         
         // Regenerate endpoint only available in Development
         var env = endpoints.ServiceProvider.GetRequiredService<IHostEnvironment>();
@@ -174,6 +178,96 @@ public class PropositionEndpointGroup : IEndpointMapper
             logger.LogError(e, "Error retrieving exercises list");
             return TypedResults.InternalServerError("Unable to retrieve exercises");
         }
+    }
+
+    public async Task<Results<
+        Ok<NextExerciseRecommendationDto>,
+        BadRequest<string>,
+        UnauthorizedHttpResult,
+        InternalServerError<string>>> GetNextExerciseRecommendationAsync(
+            NextExerciseRecommendationRequestDto requestDto,
+            HttpRequest request,
+            HttpResponse response,
+            PropositionService propositionService,
+            IUsersSessionClient usersSessionClient,
+            ILogger<PropositionEndpointGroup> logger,
+            CancellationToken cancellationToken)
+    {
+        response.Headers.CacheControl = NoStoreCacheControl;
+
+        try
+        {
+            var session = await usersSessionClient.GetSessionAsync(request, cancellationToken);
+            if (!session.IsAuthenticated
+                || !session.EmailConfirmed
+                || string.IsNullOrWhiteSpace(session.UserId))
+            {
+                return TypedResults.Unauthorized();
+            }
+
+            var validationError = ValidateRecommendationRequest(requestDto);
+            if (validationError is not null)
+            {
+                return TypedResults.BadRequest(validationError);
+            }
+
+            var result = await propositionService.GetNextExerciseRecommendationAsync(
+                requestDto,
+                session.IsPro,
+                cancellationToken);
+            return TypedResults.Ok(result);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Error generating a next-exercise recommendation");
+            return TypedResults.InternalServerError("Unable to recommend an exercise");
+        }
+    }
+
+    private static string? ValidateRecommendationRequest(NextExerciseRecommendationRequestDto request)
+    {
+        if (request.RecentCompletions is null || request.RecentCompletions.Count == 0)
+        {
+            return "At least one recent completion is required.";
+        }
+
+        if (request.RecentCompletions.Count > 10)
+        {
+            return "RecentCompletions cannot contain more than 10 items.";
+        }
+
+        if (request.RecentCompletions.Any(completion =>
+                completion is null
+                || completion.ExerciseId <= 0
+                || !double.IsFinite(completion.AccuracyPercentage)
+                || completion.AccuracyPercentage is < 0 or > 1))
+        {
+            return "Each recent completion must have a positive exerciseId and accuracyPercentage from 0 to 1.";
+        }
+
+        if (request.ExcludedExerciseIds is null)
+        {
+            return "ExcludedExerciseIds is required.";
+        }
+
+        if (request.ExcludedExerciseIds.Count > 300)
+        {
+            return "ExcludedExerciseIds cannot contain more than 300 items.";
+        }
+
+        if (request.ExcludedExerciseIds.Any(exerciseId => exerciseId <= 0)
+            || request.ExcludedExerciseIds.Distinct().Count() != request.ExcludedExerciseIds.Count)
+        {
+            return "ExcludedExerciseIds must contain distinct positive exercise IDs.";
+        }
+
+        if (!string.Equals(request.TopicMode, "prefer_same", StringComparison.Ordinal)
+            && !string.Equals(request.TopicMode, "different_from_source", StringComparison.Ordinal))
+        {
+            return "TopicMode must be either 'prefer_same' or 'different_from_source'.";
+        }
+
+        return null;
     }
 
     private static PropositionAccessContext CreateAccessContext(

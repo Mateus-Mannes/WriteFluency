@@ -13,7 +13,7 @@ describe('ExerciseFeedbackFlowService', () => {
   beforeEach(() => {
     authSessionStoreMock = jasmine.createSpyObj<AuthSessionStore>(
       'AuthSessionStore',
-      ['userId'],
+      ['userId', 'isAuthenticated'],
     );
     trackingMock = jasmine.createSpyObj<ExerciseSessionTrackingService>(
       'ExerciseSessionTrackingService',
@@ -25,6 +25,7 @@ describe('ExerciseFeedbackFlowService', () => {
     );
 
     authSessionStoreMock.userId.and.returnValue('user-123');
+    authSessionStoreMock.isAuthenticated.and.returnValue(false);
     trackingMock.getCurrentSessionId.and.returnValue('session-123');
     feedbackServiceMock.shouldShowPrompt.and.returnValue(false);
     feedbackServiceMock.consumePromptOpportunity.and.returnValue(false);
@@ -51,8 +52,8 @@ describe('ExerciseFeedbackFlowService', () => {
   });
 
   it('should allow route deactivation when feedback prompt is not needed', () => {
-    expect(service.canDeactivateFromRoute('intro')).toBeTrue();
-    expect(service.canDeactivateFromRoute('results')).toBeTrue();
+    expect(service.canDeactivateFromRoute('intro', { offerPracticeReminder: false })).toBeTrue();
+    expect(service.canDeactivateFromRoute('results', { offerPracticeReminder: false })).toBeTrue();
     expect(service.isModalOpen()).toBeFalse();
   });
 
@@ -61,7 +62,7 @@ describe('ExerciseFeedbackFlowService', () => {
     feedbackServiceMock.consumePromptOpportunity.and.returnValue(true);
     let routeAllowed: boolean | null = null;
 
-    const result = service.canDeactivateFromRoute('results');
+    const result = service.canDeactivateFromRoute('results', { offerPracticeReminder: false });
     expect(result).toEqual(jasmine.any(Promise));
     expect(service.isModalOpen()).toBeTrue();
     expect(trackingMock.trackEvent).toHaveBeenCalledWith('feedback_modal_opened');
@@ -88,7 +89,7 @@ describe('ExerciseFeedbackFlowService', () => {
     feedbackServiceMock.consumePromptOpportunity.and.returnValue(true);
     const action = jasmine.createSpy('action');
 
-    service.attemptLeaveResults('results', action);
+    service.attemptLeaveResults('results', { offerPracticeReminder: false }, action);
 
     expect(action).not.toHaveBeenCalled();
     expect(service.isModalOpen()).toBeTrue();
@@ -105,7 +106,7 @@ describe('ExerciseFeedbackFlowService', () => {
     const pendingAction = jasmine.createSpy('pendingAction');
     const navigateToExercises = jasmine.createSpy('navigateToExercises');
 
-    service.attemptLeaveResults('results', pendingAction);
+    service.attemptLeaveResults('results', { offerPracticeReminder: false }, pendingAction);
     service.onFindAnotherExercise(navigateToExercises);
 
     expect(pendingAction).not.toHaveBeenCalled();
@@ -119,7 +120,10 @@ describe('ExerciseFeedbackFlowService', () => {
     const navigateToExercises = jasmine.createSpy('navigateToExercises');
     let routeAllowed: boolean | null = null;
 
-    const result = service.canDeactivateFromRoute('results') as Promise<boolean>;
+    const result = service.canDeactivateFromRoute(
+      'results',
+      { offerPracticeReminder: false },
+    ) as Promise<boolean>;
     result.then((allowed) => {
       routeAllowed = allowed;
     });
@@ -175,7 +179,10 @@ describe('ExerciseFeedbackFlowService', () => {
     feedbackServiceMock.consumePromptOpportunity.and.returnValue(true);
     let routeAllowed: boolean | null = null;
 
-    const result = service.canDeactivateFromRoute('results') as Promise<boolean>;
+    const result = service.canDeactivateFromRoute(
+      'results',
+      { offerPracticeReminder: false },
+    ) as Promise<boolean>;
     result.then((allowed) => {
       routeAllowed = allowed;
     });
@@ -185,4 +192,57 @@ describe('ExerciseFeedbackFlowService', () => {
 
     expect(routeAllowed).toBeTrue();
   }));
+
+  it('should suppress feedback for authenticated users until two distinct completions are known', () => {
+    authSessionStoreMock.isAuthenticated.and.returnValue(true);
+    feedbackServiceMock.shouldShowPrompt.and.returnValue(true);
+    feedbackServiceMock.consumePromptOpportunity.and.returnValue(true);
+    const action = jasmine.createSpy('action');
+
+    service.attemptLeaveResults('results', { offerPracticeReminder: false }, action);
+
+    expect(action).toHaveBeenCalled();
+    expect(service.isModalOpen()).toBeFalse();
+
+    action.calls.reset();
+    service.setAuthenticatedCompletionEligibility(true);
+    service.attemptLeaveResults('results', { offerPracticeReminder: false }, action);
+
+    expect(action).not.toHaveBeenCalled();
+    expect(service.isModalOpen()).toBeTrue();
+  });
+
+  it('should show the reminder before feedback and continue with feedback afterward', () => {
+    authSessionStoreMock.isAuthenticated.and.returnValue(true);
+    service.setAuthenticatedCompletionEligibility(true);
+    feedbackServiceMock.shouldShowPrompt.and.returnValue(true);
+    feedbackServiceMock.consumePromptOpportunity.and.returnValue(true);
+    const action = jasmine.createSpy('action');
+
+    service.attemptLeaveResults('results', { offerPracticeReminder: true }, action);
+
+    expect(service.isReminderModalOpen()).toBeTrue();
+    expect(service.isModalOpen()).toBeFalse();
+    service.continueAfterReminder();
+    expect(service.isReminderModalOpen()).toBeFalse();
+    expect(service.isModalOpen()).toBeTrue();
+    expect(action).not.toHaveBeenCalled();
+
+    service.onDismissed('not_now');
+    expect(action).toHaveBeenCalled();
+  });
+
+  it('should cancel the original leave when the user chooses to practice now', () => {
+    const action = jasmine.createSpy('action');
+    service.attemptLeaveResults('results', { offerPracticeReminder: true }, action);
+
+    service.cancelPendingLeaveAndStay();
+
+    expect(service.isReminderModalOpen()).toBeFalse();
+    expect(action).not.toHaveBeenCalled();
+    expect(service.canDeactivateFromRoute(
+      'results',
+      { offerPracticeReminder: true },
+    )).toBeTrue();
+  });
 });

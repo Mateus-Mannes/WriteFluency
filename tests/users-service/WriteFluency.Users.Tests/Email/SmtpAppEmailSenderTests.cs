@@ -60,6 +60,40 @@ public class SmtpAppEmailSenderTests
         message.AlternateViews.Count.ShouldBe(2);
     }
 
+    [Fact]
+    public void BuildMailMessage_ForPracticeReminder_ShouldUseStableMessageIdAndUnsubscribeHeaders()
+    {
+        var options = new SmtpOptions
+        {
+            Host = "smtp.local",
+            Port = 2525,
+            FromEmail = "practice@writefluency.com",
+            FromName = "WriteFluency",
+            MessageIdDomain = "writefluency.com"
+        };
+        var sender = CreateSender(options);
+        const string unsubscribeUrl = "https://api.writefluency.com/users/email-preferences/practice-reminders/unsubscribe?token=abc";
+
+        using var message = sender.BuildMailMessage(
+            new AppEmailMessage(
+                "user@writefluency.com",
+                "Your next exercise is ready",
+                "<p>Ready</p>",
+                "Ready",
+                AppEmailCategories.PracticeReminder,
+                "practice-reminder-delivery-1",
+                new Dictionary<string, string>
+                {
+                    ["List-Unsubscribe"] = $"<{unsubscribeUrl}>",
+                    ["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+                }),
+            useLifecycleOptions: true);
+
+        message.Headers["Message-ID"].ShouldBe("<practice-reminder-delivery-1@writefluency.com>");
+        message.Headers["List-Unsubscribe"].ShouldBe($"<{unsubscribeUrl}>");
+        message.Headers["List-Unsubscribe-Post"].ShouldBe("List-Unsubscribe=One-Click");
+    }
+
     private static SmtpAppEmailSender CreateSender(SmtpOptions options)
     {
         return new SmtpAppEmailSender(Options.Create(options), NullLogger<SmtpAppEmailSender>.Instance);

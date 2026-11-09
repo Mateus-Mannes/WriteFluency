@@ -40,6 +40,7 @@ type FeedbackModalView = 'form' | 'thanks';
 })
 export class FeedbackModalComponent implements OnChanges {
   @Input() isOpen = false;
+  @Input() embedded = false;
 
   @Output() dismissed = new EventEmitter<'not_now' | 'close'>();
   @Output() submitted = new EventEmitter<FeedbackModalSubmission>();

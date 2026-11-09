@@ -45,7 +45,8 @@ public class UsersSessionClient : IUsersSessionClient
                     session.UserId,
                     session.IsAuthenticated,
                     session.IsPro,
-                    session.CurrentPeriodEndUtc);
+                    session.CurrentPeriodEndUtc,
+                    session.EmailConfirmed);
         }
         catch (OperationCanceledException)
         {
@@ -62,5 +63,6 @@ public class UsersSessionClient : IUsersSessionClient
         string? UserId,
         bool IsAuthenticated,
         bool IsPro,
-        DateTimeOffset? CurrentPeriodEndUtc);
+        DateTimeOffset? CurrentPeriodEndUtc,
+        bool EmailConfirmed);
 }

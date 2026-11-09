@@ -33,6 +33,10 @@ export interface HydratedAudioAccessRequest {
 }
 
 export type AudioAccessMode = 'none' | 'begin_granted' | 'preview_only';
+type DeniedAudioAccessStatus =
+  | typeof constants.proRequiredAccess
+  | typeof constants.catalogLoginRequiredAccess
+  | typeof constants.catalogUpgradeRequiredAccess;
 
 @Injectable()
 export class ExerciseAudioAccessService {
@@ -239,7 +243,7 @@ export class ExerciseAudioAccessService {
     this.audioExpiresAtUtc = null;
   }
 
-  private isDeniedAccess(access: string | null | undefined): boolean {
+  private isDeniedAccess(access: string | null | undefined): access is DeniedAudioAccessStatus {
     return access === constants.proRequiredAccess
       || access === constants.catalogLoginRequiredAccess
       || access === constants.catalogUpgradeRequiredAccess;

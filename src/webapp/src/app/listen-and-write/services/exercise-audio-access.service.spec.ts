@@ -13,9 +13,8 @@ describe('ExerciseAudioAccessService', () => {
 
   const beginContext: models.BeginExerciseContext = {
     isFirstTimeUser: false,
-    audioEndedBeforeBegin: false,
+    audioCompletedBeforeBegin: false,
     guestBeginAttemptCount: null,
-    guestLoginModalShownBeforeStart: false,
   };
 
   beforeEach(() => {

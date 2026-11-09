@@ -1,14 +1,17 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 
-const transferStorageKey = 'wf.auth.post-login-complete-sync.v2';
+const transferStorageKey = 'wf.auth.post-login-exercise-transfer.v3';
 const resultsSaveSource = 'results_save_cta';
+const activeExerciseSource = 'begin_exercise_modal';
 const transferLifetimeMs = 60 * 60 * 1000;
+
+type GuestExerciseTransferKind = 'completed_result' | 'active_exercise';
 
 interface GuestExerciseProgressTransfer {
   exerciseId: number;
+  kind: GuestExerciseTransferKind;
   requestedAtUtc: string;
-  accountCreationStarted: boolean;
   authorizedUserId: string | null;
 }
 
@@ -18,40 +21,37 @@ export class GuestExerciseProgressTransferService {
   private readonly isBrowser = isPlatformBrowser(this.platformId);
 
   request(exerciseId: number | null): void {
+    this.requestTransfer(exerciseId, 'completed_result');
+  }
+
+  requestActiveExercise(exerciseId: number | null): void {
+    this.requestTransfer(exerciseId, 'active_exercise');
+  }
+
+  private requestTransfer(exerciseId: number | null, kind: GuestExerciseTransferKind): void {
     if (!exerciseId) {
       return;
     }
 
     this.write({
       exerciseId,
+      kind,
       requestedAtUtc: new Date().toISOString(),
-      accountCreationStarted: false,
       authorizedUserId: null,
     });
   }
 
-  markAccountCreationStarted(source: string): void {
-    const transfer = this.read();
-    if (!transfer || source !== resultsSaveSource) {
-      return;
-    }
-
-    this.write({
-      ...transfer,
-      accountCreationStarted: true,
-    });
-  }
-
-  resolveSuccessfulLogin(source: string, isNewUser: boolean, userId: string | null): void {
+  resolveSuccessfulLogin(source: string, userId: string | null): void {
     const transfer = this.read();
     if (!transfer) {
       return;
     }
 
-    const canTransfer =
-      source === resultsSaveSource
-      && Boolean(userId)
-      && (isNewUser || transfer.accountCreationStarted);
+    const canTransfer = Boolean(userId) && (
+      transfer.kind === 'active_exercise'
+        ? source === activeExerciseSource
+        : source === resultsSaveSource
+    );
 
     if (!canTransfer) {
       this.clear();
@@ -65,11 +65,24 @@ export class GuestExerciseProgressTransferService {
   }
 
   consumeAuthorizedTransfer(exerciseId: number, userId: string | null): boolean {
+    return this.consumeAuthorizedTransferOfKind(exerciseId, userId, 'completed_result');
+  }
+
+  consumeAuthorizedActiveExerciseTransfer(exerciseId: number, userId: string | null): boolean {
+    return this.consumeAuthorizedTransferOfKind(exerciseId, userId, 'active_exercise');
+  }
+
+  private consumeAuthorizedTransferOfKind(
+    exerciseId: number,
+    userId: string | null,
+    kind: GuestExerciseTransferKind,
+  ): boolean {
     const transfer = this.read();
     if (
       !transfer
       || !userId
       || transfer.exerciseId !== exerciseId
+      || transfer.kind !== kind
       || transfer.authorizedUserId !== userId
     ) {
       return false;
@@ -120,8 +133,8 @@ export class GuestExerciseProgressTransferService {
 
       return {
         exerciseId: parsed.exerciseId,
+        kind: parsed.kind === 'active_exercise' ? 'active_exercise' : 'completed_result',
         requestedAtUtc: parsed.requestedAtUtc,
-        accountCreationStarted: parsed.accountCreationStarted === true,
         authorizedUserId: typeof parsed.authorizedUserId === 'string'
           ? parsed.authorizedUserId
           : null,

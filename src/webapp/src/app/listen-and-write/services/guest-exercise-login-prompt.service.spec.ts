@@ -17,7 +17,7 @@ describe('GuestExerciseLoginPromptService', () => {
 
   const beginRequest = {
     isFirstTimeUser: false,
-    audioEndedBeforeBegin: false,
+    audioCompletedBeforeBegin: false,
   };
 
   beforeEach(() => {
@@ -71,8 +71,13 @@ describe('GuestExerciseLoginPromptService', () => {
     service = TestBed.inject(GuestExerciseLoginPromptService);
   });
 
-  it('should increment guest attempts and skip the modal before the threshold', () => {
-    const result = service.prepareBeginExercise(beginRequest);
+  it('should increment guest attempts only after the exercise starts', () => {
+    const context = service.prepareBeginExercise(beginRequest);
+
+    expect(context.guestBeginAttemptCount).toBe(0);
+    expect(storage[constants.guestBeginAttemptCountStorageKey]).toBeUndefined();
+
+    const result = service.evaluateAfterExerciseStarted(context);
 
     expect(result.context.guestBeginAttemptCount).toBe(1);
     expect(result.decision).toEqual({
@@ -96,7 +101,8 @@ describe('GuestExerciseLoginPromptService', () => {
   it('should open the modal on an eligible guest attempt', () => {
     storage[constants.guestBeginAttemptCountStorageKey] = '1';
 
-    const result = service.prepareBeginExercise(beginRequest);
+    const context = service.prepareBeginExercise(beginRequest);
+    const result = service.evaluateAfterExerciseStarted(context);
     service.open(result.context);
 
     expect(result.context.guestBeginAttemptCount).toBe(2);
@@ -106,7 +112,7 @@ describe('GuestExerciseLoginPromptService', () => {
     expect(trackingMock.trackEvent).toHaveBeenCalledWith(
       'guest_login_modal_shown',
       jasmine.objectContaining({
-        source: 'begin_exercise',
+        source: 'exercise_started',
         guest_begin_attempt_count: 2,
       }),
       jasmine.objectContaining({
@@ -119,7 +125,8 @@ describe('GuestExerciseLoginPromptService', () => {
     storage[constants.guestBeginAttemptCountStorageKey] = '4';
     storage[constants.guestBeginLoginModalLastShownStorageKey] = new Date().toISOString();
 
-    const result = service.prepareBeginExercise(beginRequest);
+    const context = service.prepareBeginExercise(beginRequest);
+    const result = service.evaluateAfterExerciseStarted(context);
 
     expect(result.context.guestBeginAttemptCount).toBe(5);
     expect(result.decision.shouldShow).toBeFalse();
@@ -130,8 +137,10 @@ describe('GuestExerciseLoginPromptService', () => {
   it('should bypass guest modal decisions for authenticated users', () => {
     authSessionStoreMock.isAuthenticated.and.returnValue(true);
 
-    const result = service.prepareBeginExercise(beginRequest);
+    const context = service.prepareBeginExercise(beginRequest);
+    const result = service.evaluateAfterExerciseStarted(context);
 
+    expect(context.guestBeginAttemptCount).toBeNull();
     expect(result.context.guestBeginAttemptCount).toBeNull();
     expect(result.decision).toEqual({
       shouldShow: false,
@@ -144,28 +153,23 @@ describe('GuestExerciseLoginPromptService', () => {
     );
   });
 
-  it('should close the modal and return a start context when continuing as guest', () => {
+  it('should close the modal when continuing an exercise that already started', () => {
     const beginContext: models.BeginExerciseContext = {
       isFirstTimeUser: false,
-      audioEndedBeforeBegin: true,
+      audioCompletedBeforeBegin: true,
       guestBeginAttemptCount: 2,
-      guestLoginModalShownBeforeStart: false,
     };
 
     service.open(beginContext);
 
-    const result = service.continueAsGuest();
+    service.continueAsGuest();
 
     expect(service.isOpen()).toBeFalse();
-    expect(result).toEqual({
-      ...beginContext,
-      guestLoginModalShownBeforeStart: true,
-    });
     expect(trackingMock.trackEvent).toHaveBeenCalledWith(
       'guest_login_modal_dismissed',
       jasmine.objectContaining({
         reason: 'continue_as_guest',
-        source: 'begin_exercise',
+        source: 'exercise_started',
       }),
       jasmine.objectContaining({
         guest_begin_attempt_count: 2,
@@ -176,9 +180,8 @@ describe('GuestExerciseLoginPromptService', () => {
   it('should close the modal and navigate to login from the sign-in action', () => {
     const beginContext: models.BeginExerciseContext = {
       isFirstTimeUser: false,
-      audioEndedBeforeBegin: false,
+      audioCompletedBeforeBegin: false,
       guestBeginAttemptCount: 2,
-      guestLoginModalShownBeforeStart: false,
     };
 
     service.open(beginContext);
@@ -194,7 +197,7 @@ describe('GuestExerciseLoginPromptService', () => {
     expect(trackingMock.trackEvent).toHaveBeenCalledWith(
       'guest_login_modal_login_clicked',
       jasmine.objectContaining({
-        source: 'begin_exercise',
+        source: 'exercise_started',
         return_url: '/english-writing-exercise/42',
       }),
       jasmine.objectContaining({

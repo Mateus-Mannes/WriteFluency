@@ -2,6 +2,34 @@ namespace WriteFluency.Users.WebApi.Email;
 
 public static class EmailTemplateBuilder
 {
+    public static EmailContent BuildPracticeReminderEmail(string practiceLink, string unsubscribeLink)
+    {
+        var encodedPracticeLink = System.Net.WebUtility.HtmlEncode(practiceLink);
+        var encodedUnsubscribeLink = System.Net.WebUtility.HtmlEncode(unsubscribeLink);
+        var contentHtml = $"""
+                           <p style="margin:0 0 16px 0;">A short writing exercise is ready whenever you are.</p>
+                           {BuildPrimaryButton(encodedPracticeLink, "Continue practicing")}
+                           <p style="margin:0;color:#4B5563;font-size:14px;line-height:1.5;">
+                             Your exercise is selected when you open the link, so it stays available for your account.
+                           </p>
+                           """;
+
+        var contentText = $"""
+                          A short writing exercise is ready whenever you are.
+
+                          Continue practicing:
+                          {practiceLink}
+                          """;
+
+        return BuildLayout(
+            title: "Your next exercise is ready",
+            subtitle: "Keep your writing habit moving",
+            contentHtml: contentHtml,
+            contentText: contentText,
+            footerHtml: $"You asked us to send this practice reminder. <a href=\"{encodedUnsubscribeLink}\" style=\"color:#4B5563;\">Unsubscribe from practice reminders</a>.",
+            footerText: $"You asked us to send this practice reminder.\nUnsubscribe: {unsubscribeLink}");
+    }
+
     public static EmailContent BuildConfirmationEmail(string confirmationLink)
     {
         var contentHtml = $"""
@@ -136,8 +164,16 @@ public static class EmailTemplateBuilder
             contentText: contentText);
     }
 
-    private static EmailContent BuildLayout(string title, string subtitle, string contentHtml, string contentText)
+    private static EmailContent BuildLayout(
+        string title,
+        string subtitle,
+        string contentHtml,
+        string contentText,
+        string? footerHtml = null,
+        string? footerText = null)
     {
+        footerHtml ??= "This email was sent by WriteFluency. If this was not you, you can safely ignore it.";
+        footerText ??= "This email was sent by WriteFluency. If this was not you, you can safely ignore it.";
         var htmlBody = $$"""
                          <!doctype html>
                          <html lang="en">
@@ -175,7 +211,7 @@ public static class EmailTemplateBuilder
                                    </tr>
                                    <tr>
                                      <td style="padding:14px 6px 0 6px;text-align:center;font-size:12px;color:#6B7280;">
-                                       This email was sent by WriteFluency. If this was not you, you can safely ignore it.
+                                       {{footerHtml}}
                                      </td>
                                    </tr>
                                  </table>
@@ -195,7 +231,7 @@ public static class EmailTemplateBuilder
 
                          {{contentText}}
 
-                         This email was sent by WriteFluency. If this was not you, you can safely ignore it.
+                         {{footerText}}
                          """;
 
         return new EmailContent(htmlBody, textBody.Trim());

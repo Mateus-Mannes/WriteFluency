@@ -44,7 +44,7 @@ describe('ExerciseStateRestoreService', () => {
     );
     guestProgressTransferMock = jasmine.createSpyObj<GuestExerciseProgressTransferService>(
       'GuestExerciseProgressTransferService',
-      ['consumeAuthorizedTransfer'],
+      ['consumeAuthorizedTransfer', 'consumeAuthorizedActiveExerciseTransfer'],
     );
     progressTrackingMock = jasmine.createSpyObj<ExerciseProgressTrackingService>(
       'ExerciseProgressTrackingService',
@@ -61,6 +61,7 @@ describe('ExerciseStateRestoreService', () => {
     localStateStorageMock.getGuestStateKey.and.callFake((id) => `guest-state-${id}`);
     localStateStorageMock.getGuestSnapshotKey.and.callFake((id) => `guest-snapshot-${id}`);
     guestProgressTransferMock.consumeAuthorizedTransfer.and.returnValue(false);
+    guestProgressTransferMock.consumeAuthorizedActiveExerciseTransfer.and.returnValue(false);
     progressTrackingMock.loadState.and.resolveTo(null);
 
     TestBed.configureTestingModule({
@@ -256,6 +257,49 @@ describe('ExerciseStateRestoreService', () => {
     expect(browserServiceMock.removeItem).toHaveBeenCalledWith('guest-snapshot-17');
   });
 
+  it('should restore the active guest exercise after login', async () => {
+    authSessionStoreMock.isAuthenticated.and.returnValue(true);
+    authSessionStoreMock.userId.and.returnValue('existing-user');
+    progressTrackingMock.loadState.and.resolveTo({
+      exerciseState: 'intro',
+      userText: null,
+      autoPauseSeconds: null,
+      pausedTimeSeconds: null,
+      updatedAtUtc: '2026-08-21T12:00:00.000Z',
+    } as any);
+    guestProgressTransferMock.consumeAuthorizedActiveExerciseTransfer.and.returnValue(true);
+    browserServiceMock.getItem.and.callFake((key: string) => {
+      if (key === 'guest-state-18') {
+        return 'exercise';
+      }
+
+      if (key === 'guest-snapshot-18') {
+        return JSON.stringify({
+          userText: 'guest draft',
+          autoPause: 4,
+          pausedTime: 9,
+          result: null,
+          savedAtUtc: '2026-08-21T12:05:00.000Z',
+        });
+      }
+
+      return null;
+    });
+
+    await service.restore(createRestoreRequest(18));
+
+    expect(appliedSnapshots[0]).toEqual(jasmine.objectContaining({
+      state: 'exercise',
+      userText: 'guest draft',
+      autoPauseSeconds: 4,
+      pausedTimeSeconds: 9,
+      result: null,
+    }));
+    expect(browserServiceMock.setItem).toHaveBeenCalledWith('current-state-18', 'exercise');
+    expect(browserServiceMock.removeItem).toHaveBeenCalledWith('guest-state-18');
+    expect(progressTrackingMock.trackComplete).not.toHaveBeenCalled();
+  });
+
   it('should restore completed result mistake pattern metadata from server state', async () => {
     authSessionStoreMock.isAuthenticated.and.returnValue(true);
     authSessionStoreMock.userId.and.returnValue('user-3');
@@ -319,6 +363,7 @@ describe('ExerciseStateRestoreService', () => {
     await service.restore(createRestoreRequest(22));
 
     expect(appliedSnapshots).toEqual([]);
+    expect(guestProgressTransferMock.consumeAuthorizedActiveExerciseTransfer).toHaveBeenCalledWith(22, 'user-2');
     expect(guestProgressTransferMock.consumeAuthorizedTransfer).toHaveBeenCalledWith(22, 'user-2');
     expect(browserServiceMock.getItem).not.toHaveBeenCalledWith('guest-state-22');
   });

@@ -20,6 +20,20 @@ const angularApp = new AngularNodeAppEngine();
 
 app.use(compression());
 
+// Never disclose full application paths to another origin. The reminder route
+// below is stricter because its path contains a signed token.
+app.use((_req, res, next) => {
+  res.setHeader('Referrer-Policy', 'strict-origin');
+  next();
+});
+
+// Reminder tokens live in the path. Prevent same-origin asset requests and
+// outbound navigation from forwarding that path in the Referer header.
+app.use('/practice/next', (_req, res, next) => {
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
 /**
  * Example Express Rest API endpoints can be defined here.
  * Uncomment and define endpoints as necessary.

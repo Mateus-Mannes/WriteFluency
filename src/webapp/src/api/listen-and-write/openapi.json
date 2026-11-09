@@ -234,6 +234,58 @@
         }
       }
     },
+    "/api/proposition/recommendations/next": {
+      "post": {
+        "tags": [
+          "Propositions"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NextExerciseRecommendationRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NextExerciseRecommendationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/proposition/{id}/regenerate": {
       "post": {
         "tags": [
@@ -435,6 +487,88 @@
           "Advanced"
         ],
         "type": "string"
+      },
+      "NextExerciseRecommendationRequestDto": {
+        "type": "object",
+        "properties": {
+          "recentCompletions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentExerciseCompletionDto"
+            },
+            "nullable": true
+          },
+          "excludedExerciseIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "nullable": true
+          },
+          "topicMode": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "NextExerciseRecommendationDto": {
+        "type": "object",
+        "properties": {
+          "recommendationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "algorithmVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "generatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourceExerciseId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reasonCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "rankingScore": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "candidateCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "recommendation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExerciseListItemDto"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecentExerciseCompletionDto": {
+        "type": "object",
+        "properties": {
+          "exerciseId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "accuracyPercentage": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
       },
       "ExerciseListItemDto": {
         "type": "object",

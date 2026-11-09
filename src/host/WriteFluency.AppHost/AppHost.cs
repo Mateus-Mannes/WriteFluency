@@ -83,21 +83,40 @@ var usersApi = builder.AddProject<Projects.WriteFluency_Users_WebApi>("wf-users-
     .WithEnvironment("Smtp__FromName", "WriteFluency")
     .WithEnvironment("Smtp__ReplyToEmail", "support@writefluency.com")
     .WithEnvironment("Smtp__EnvelopeFrom", "noreply@writefluency.com")
-    .WithEnvironment("Smtp__MessageIdDomain", "writefluency.com");
+    .WithEnvironment("Smtp__MessageIdDomain", "writefluency.com")
+    .WithEnvironment("LifecycleSmtp__FromEmail", "practice@writefluency.com")
+    .WithEnvironment("LifecycleSmtp__FromName", "WriteFluency Practice")
+    .WithEnvironment("LifecycleSmtp__ReplyToEmail", "support@writefluency.com")
+    .WithEnvironment("LifecycleSmtp__EnvelopeFrom", "practice@writefluency.com")
+    .WithEnvironment("LifecycleSmtp__MessageIdDomain", "writefluency.com")
+    .WithEnvironment(
+        "PracticeReminders__WebAppBaseUrl",
+        builder.ExecutionContext.IsRunMode
+            ? "http://localhost:4200"
+            : "https://writefluency.com")
+    .WithEnvironment(
+        "PracticeReminders__PublicApiBaseUrl",
+        builder.ExecutionContext.IsRunMode
+            ? "https://localhost:5101"
+            : "https://api.writefluency.com");
 
 if (builder.ExecutionContext.IsRunMode)
 {
     usersApi
         .WaitFor(localMailpit!)
         .WithEnvironment("Smtp__Host", "localhost")
-        .WithEnvironment("Smtp__Port", "1025");
+        .WithEnvironment("Smtp__Port", "1025")
+        .WithEnvironment("LifecycleSmtp__Host", "localhost")
+        .WithEnvironment("LifecycleSmtp__Port", "1025");
 }
 else
 {
     usersApi
         .WaitFor(smtp)
         .WithEnvironment("Smtp__Host", "wf-infra-smtp")
-        .WithEnvironment("Smtp__Port", "2525");
+        .WithEnvironment("Smtp__Port", "2525")
+        .WithEnvironment("LifecycleSmtp__Host", "wf-infra-smtp")
+        .WithEnvironment("LifecycleSmtp__Port", "2525");
 }
 
 usersApi.WithEnvironment("RESOURCE_NAME", usersApi.Resource.Name);

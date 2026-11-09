@@ -6,6 +6,7 @@
     <base href="/">
     <meta name="google" content="notranslate">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="strict-origin">
     <meta name="description" content="Practice English writing online with short daily exercises. Listen to real news audio, write what you hear, and improve your writing with instant feedback.">
     <meta name="keywords" content="english writing practice, english writing exercises online, practice english writing daily, improve english writing, listening and writing exercises">
     <meta name="author" content="WriteFluency">
@@ -42,9 +43,33 @@
     <script async src="https://www.googletagmanager.com/gtag/js?id=AW-17978787910"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
-      function gtag() { dataLayer.push(arguments); }
+      function redactReminderToken(value) {
+        if (typeof value !== 'string') return value;
+        return value
+          .replace(/%252fpractice%252fnext%252f[^&\s"'<>]+/gi, '%252Fpractice%252Fnext%252F%255Bredacted%255D')
+          .replace(/%2fpractice%2fnext%2f[^&\s"'<>]+/gi, '%2Fpractice%2Fnext%2F%5Bredacted%5D')
+          .replace(/\/practice\/next\/[^/?#&\s"'<>]+/gi, '/practice/next/[redacted]');
+      }
+      function sanitizeGoogleTelemetry(value) {
+        if (typeof value === 'string') return redactReminderToken(value);
+        if (Array.isArray(value)) return value.map(sanitizeGoogleTelemetry);
+        if (Object.prototype.toString.call(value) === '[object Object]') {
+          return Object.fromEntries(
+            Object.entries(value).map(([key, item]) => [key, sanitizeGoogleTelemetry(item)]),
+          );
+        }
+        return value;
+      }
+      function gtag() {
+        for (let index = 0; index < arguments.length; index += 1) {
+          arguments[index] = sanitizeGoogleTelemetry(arguments[index]);
+        }
+        dataLayer.push(arguments);
+      }
       gtag('js', new Date());
-      gtag('config', 'AW-17978787910');
+      gtag('config', 'AW-17978787910', {
+        page_location: redactReminderToken(window.location.href),
+      });
     </script>
   </head>
   <body class="notranslate" translate="no">

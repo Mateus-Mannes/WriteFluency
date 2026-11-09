@@ -1,5 +1,5 @@
 @if (isOpen) {
-  <div class="feedback-modal-backdrop">
+  <div class="feedback-modal-backdrop" [class.feedback-modal-backdrop--embedded]="embedded">
     <div class="feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-modal-title">
       <button type="button" class="close-btn" (click)="close()" aria-label="Close feedback modal">
         &times;

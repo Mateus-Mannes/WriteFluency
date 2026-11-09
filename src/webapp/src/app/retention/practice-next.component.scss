@@ -1,0 +1,101 @@
+@use '../../styles/variables' as vars;
+
+:host {
+  display: block;
+  min-height: calc(100vh - vars.$nav-bar-height);
+  background: linear-gradient(135deg, vars.$color-background 0%, #f0f7ff 55%, #fef5f0 100%);
+}
+
+.practice-next-shell {
+  min-height: calc(100vh - vars.$nav-bar-height);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 2rem 1.25rem;
+}
+
+.practice-next-card {
+  width: min(100%, 560px);
+  box-sizing: border-box;
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  border: 1px solid rgba(58, 125, 255, 0.2);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 18px 48px rgba(18, 41, 74, 0.14);
+  text-align: center;
+
+  h1 {
+    margin: 0.45rem 0 0;
+    color: #12294a;
+    font-size: clamp(1.55rem, 5vw, 2.15rem);
+    line-height: 1.15;
+  }
+
+  > p:not(.practice-next-kicker) {
+    margin: 0.8rem 0 0;
+    color: rgba(18, 30, 46, 0.76);
+    line-height: 1.5;
+  }
+}
+
+.practice-next-kicker {
+  margin: 0;
+  color: vars.$color-primary;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.practice-next-spinner {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 1rem;
+  border: 4px solid rgba(58, 125, 255, 0.14);
+  border-top-color: vars.$color-primary;
+  border-radius: 999px;
+  animation: practice-next-spin 0.8s linear infinite;
+}
+
+.practice-next-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1.35rem;
+}
+
+.practice-next-primary,
+.practice-next-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  padding: 0.7rem 1rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.practice-next-primary {
+  border: 0;
+  color: #fff;
+  background: linear-gradient(135deg, vars.$color-primary 0%, vars.$color-primary-dark 100%);
+}
+
+.practice-next-secondary {
+  border: 1px solid rgba(58, 125, 255, 0.28);
+  color: vars.$color-primary-dark;
+  background: rgba(58, 125, 255, 0.06);
+}
+
+@keyframes practice-next-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 560px) {
+  .practice-next-actions {
+    flex-direction: column;
+  }
+}

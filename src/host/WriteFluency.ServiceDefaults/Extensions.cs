@@ -20,6 +20,7 @@ public static class Extensions
 {
     private const string HealthEndpointPath = "/health";
     private const string AlivenessEndpointPath = "/alive";
+    private const string PracticeReminderUnsubscribePath = "/users/email-preferences/practice-reminders/unsubscribe";
     private const string MinioHealthCheckName = "minio_health";
     private const string MinioConnectionStringName = "wf-infra-minio";
     private const string MinioHealthEndpointPrefix = "/minio/health";
@@ -36,7 +37,16 @@ public static class Extensions
         "http.server.active_requests",
         "http.client.request.duration",
         "db.client.operation.duration",
-        "azure.functions.health_check.reports"
+        "azure.functions.health_check.reports",
+        "wf_email_send_attempts_total",
+        "wf_email_send_succeeded_total",
+        "wf_email_send_failed_total",
+        "wf_practice_reminder_scheduled_total",
+        "wf_practice_reminder_cancelled_total",
+        "wf_practice_reminder_dispatch_attempts_total",
+        "wf_practice_reminder_sent_total",
+        "wf_practice_reminder_failed_total",
+        "wf_practice_reminder_unsubscribed_total"
     ];
 
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
@@ -102,13 +112,16 @@ public static class Extensions
             .WithMetrics(metrics =>
             {
                 metrics.SetResourceBuilder(resourceBuilder);
+                metrics.AddMeter(
+                    "WriteFluency.Users.Email",
+                    "WriteFluency.Users.PracticeReminders");
 
-                // Keep AppMetrics minimal: drop everything by default and explicitly opt in only critical streams.
-                metrics.AddView("*", MetricStreamConfiguration.Drop);
+                // Keep AppMetrics minimal: register exact allowlist views before the catch-all drop.
                 foreach (var metricName in CriticalAppMetricNames)
                 {
                     metrics.AddView(metricName, new MetricStreamConfiguration { Name = metricName });
                 }
+                metrics.AddView("*", MetricStreamConfiguration.Drop);
 
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation();
@@ -127,6 +140,10 @@ public static class Extensions
                         tracing.Filter = context =>
                             !context.Request.Path.StartsWithSegments(HealthEndpointPath)
                             && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath)
+                            && !string.Equals(
+                                context.Request.Path.Value,
+                                PracticeReminderUnsubscribePath,
+                                StringComparison.OrdinalIgnoreCase)
                     )
                     // Uncomment the following line to enable gRPC instrumentation (requires the OpenTelemetry.Instrumentation.GrpcNetClient package)
                     //.AddGrpcClientInstrumentation()

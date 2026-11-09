@@ -63,6 +63,14 @@ export class ExerciseStateRestoreService {
         return;
       }
 
+      const transferredGuestActiveSnapshot = this.readAuthorizedGuestActiveSnapshot(exerciseId);
+      if (transferredGuestActiveSnapshot) {
+        this.migrateGuestSnapshotToCurrentUser(exerciseId);
+        request.applySnapshot(this.toRestoredSnapshot(transferredGuestActiveSnapshot));
+        this.shouldSyncCompletedResultAfterRestore = false;
+        return;
+      }
+
       const transferredGuestSnapshot = this.readAuthorizedGuestCompletedSnapshot(exerciseId);
       if (transferredGuestSnapshot) {
         this.migrateGuestSnapshotToCurrentUser(exerciseId);
@@ -272,6 +280,18 @@ export class ExerciseStateRestoreService {
       : null;
   }
 
+  private readAuthorizedGuestActiveSnapshot(exerciseId: number): models.LocalExerciseSnapshot | null {
+    const userId = this.authSessionStore.userId();
+    if (!this.guestProgressTransfer.consumeAuthorizedActiveExerciseTransfer(exerciseId, userId)) {
+      return null;
+    }
+
+    const guestSnapshot = this.readGuestLocalExerciseSnapshot(exerciseId);
+    return guestSnapshot?.state === 'exercise'
+      ? guestSnapshot
+      : null;
+  }
+
   private migrateGuestSnapshotToCurrentUser(exerciseId: number): void {
     const guestStateKey = this.localStateStorage.getGuestStateKey(exerciseId);
     const guestSnapshotKey = this.localStateStorage.getGuestSnapshotKey(exerciseId);
@@ -319,7 +339,10 @@ export class ExerciseStateRestoreService {
       userText: serverState.userText,
       comparisons: serverState.comparisons ?? [],
       accuracyPercentage: serverState.accuracyPercentage ?? 0,
-      correctionMode: serverState.correctionMode ?? null,
+      correctionMode: serverState.correctionMode === 'static'
+        || serverState.correctionMode === 'normalized'
+        ? serverState.correctionMode
+        : null,
       correctionTrace: serverState.correctionTrace ?? null,
     };
   }
