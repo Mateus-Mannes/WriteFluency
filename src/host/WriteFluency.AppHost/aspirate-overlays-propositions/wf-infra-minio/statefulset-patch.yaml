@@ -8,9 +8,13 @@ metadata:
 spec:
   template:
     spec:
+      imagePullSecrets:
+        - name: ghcr-secret
       containers:
         - name: wf-infra-minio
-          image: docker.io/minio/minio:RELEASE.2025-06-13T11-33-47Z
+          # Original MinIO release mirrored in WriteFluency's GHCR namespace.
+          image: ghcr.io/mateus-mannes/wf-minio@sha256:064117214caceaa8d8a90ef7caa58f2b2aeb316b5156afe9ee8da5b4d83e12c8
+          imagePullPolicy: IfNotPresent
           envFrom:
             - configMapRef:
                 name: wf-infra-minio-env
