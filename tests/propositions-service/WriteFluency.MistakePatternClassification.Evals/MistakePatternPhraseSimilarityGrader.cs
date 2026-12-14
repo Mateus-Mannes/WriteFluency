@@ -12,17 +12,20 @@ public sealed class MistakePatternPhraseSimilarityGrader
     private readonly IChatClient _chatClient;
     private readonly string _model;
     private readonly float _temperature;
+    private readonly string _reasoningEffort;
     private readonly int _maxComparisonsPerRequest;
 
     public MistakePatternPhraseSimilarityGrader(
         IChatClient chatClient,
         string model,
         float temperature,
+        string reasoningEffort,
         int maxComparisonsPerRequest)
     {
         _chatClient = chatClient;
         _model = model;
         _temperature = temperature;
+        _reasoningEffort = reasoningEffort;
         _maxComparisonsPerRequest = Math.Max(1, maxComparisonsPerRequest);
     }
 
@@ -92,13 +95,25 @@ public sealed class MistakePatternPhraseSimilarityGrader
             new(ChatRole.User, UserPrompt(evaluationCase, comparisons))
         ];
 
-    private ChatOptions CreateChatOptions() =>
-        new()
+    private ChatOptions CreateChatOptions()
+    {
+        var options = new ChatOptions
         {
             MaxOutputTokens = 2500,
             Temperature = _temperature,
             ModelId = _model
         };
+
+        if (!string.IsNullOrWhiteSpace(_reasoningEffort))
+        {
+            options.AdditionalProperties = new()
+            {
+                ["reasoning_effort"] = _reasoningEffort
+            };
+        }
+
+        return options;
+    }
 
     private static string UserPrompt(
         EvaluationCase evaluationCase,

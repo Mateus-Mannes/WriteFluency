@@ -185,13 +185,25 @@ public class OpenAIClient : BaseHttpClientService, IGenerativeAIClient
             new ChatMessage(ChatRole.User, userPrompt)
         ];
 
-    private static ChatOptions CreateChatOptions(int maxTokens, float temperature = 0.7f, string? modelId = null) =>
-        new()
+    private ChatOptions CreateChatOptions(int maxTokens, float temperature = 0.7f, string? modelId = null)
+    {
+        var options = new ChatOptions
         {
             MaxOutputTokens = maxTokens,
             Temperature = temperature,
             ModelId = string.IsNullOrWhiteSpace(modelId) ? null : modelId
         };
+
+        if (!string.IsNullOrWhiteSpace(_options.ReasoningEffort))
+        {
+            options.AdditionalProperties = new()
+            {
+                ["reasoning_effort"] = _options.ReasoningEffort
+            };
+        }
+
+        return options;
+    }
 
     private string ProperNameDefinitionSystemPrompt()
     => """

@@ -104,7 +104,7 @@ builder.Services.AddHttpClient("cache-warmup", client =>
 // Using new microsoft AI abstraction
 builder.Services.AddChatClient(services =>
 {
-    return new ChatClientBuilder(new OpenAI.OpenAIClient(openAIOptions.Key).GetChatClient("gpt-4.1-nano").AsIChatClient())
+    return new ChatClientBuilder(new OpenAI.OpenAIClient(openAIOptions.Key).GetChatClient(openAIOptions.ParagraphGenerationModel).AsIChatClient())
         .UseFunctionInvocation()
         // TODO: Add logging and telemetry
         .Build();

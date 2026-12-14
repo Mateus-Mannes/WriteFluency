@@ -56,18 +56,21 @@ public class OpenAIClientTests
         var client = CreateClient(
             chatClient,
             articleValidationModel: "test-validation-model",
-            paragraphGenerationModel: "gpt-5.4-mini");
+            paragraphGenerationModel: "test-paragraph-model");
 
         await client.GenerateTextAsync(ComplexityEnum.Advanced, "Article text with enough readable information.");
 
         chatClient.CapturedOptions.ShouldContain(options =>
-            options != null && options.ModelId == "gpt-5.4-mini" && options.MaxOutputTokens == 1200);
+            options != null
+            && options.ModelId == "test-paragraph-model"
+            && options.MaxOutputTokens == 1200
+            && HasReasoningEffort(options, "none"));
     }
 
     private static OpenAIClient CreateClient(
         IChatClient chatClient,
-        string articleValidationModel = "gpt-5.4-nano-2026-03-17",
-        string paragraphGenerationModel = "gpt-5.4-mini")
+        string articleValidationModel = "gpt-6-luna",
+        string paragraphGenerationModel = "gpt-6-luna")
     {
         var optionsMonitor = Substitute.For<IOptionsMonitor<OpenAIOptions>>();
         optionsMonitor.CurrentValue.Returns(new OpenAIOptions
@@ -76,6 +79,7 @@ public class OpenAIClientTests
             BaseAddress = "https://example.test",
             ParagraphGenerationModel = paragraphGenerationModel,
             ArticleValidationModel = articleValidationModel,
+            ReasoningEffort = "none",
             Routes = new OpenAIOptions.OpenAIRoutes
             {
                 Completion = "/completion",
@@ -105,7 +109,7 @@ public class OpenAIClientTests
 
             var response = options?.ModelId switch
             {
-                "gpt-5.4-mini" => "\"A clear paragraph about a local community project.\"",
+                "test-paragraph-model" => "\"A clear paragraph about a local community project.\"",
                 _ when options?.MaxOutputTokens == 200 => "\"Alice\"",
                 _ when options?.MaxOutputTokens == 300 => "\"Alice Shares Local Project With Community Members\"",
                 _ when options?.MaxOutputTokens == 80 => "\"valid\"",
@@ -130,4 +134,9 @@ public class OpenAIClientTests
         {
         }
     }
+
+    private static bool HasReasoningEffort(ChatOptions options, string expected) =>
+        options.AdditionalProperties is not null
+        && options.AdditionalProperties.TryGetValue("reasoning_effort", out var value)
+        && (string?)value == expected;
 }

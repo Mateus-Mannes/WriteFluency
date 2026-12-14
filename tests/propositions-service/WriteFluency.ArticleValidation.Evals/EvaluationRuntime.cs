@@ -68,13 +68,13 @@ public static class EvaluationRuntime
             new HttpClient { BaseAddress = new Uri(options.BaseAddress) },
             NullLogger<OpenAIClient>.Instance,
             new StaticOptionsMonitor<OpenAIOptions>(options),
-            CreateChatClient(options.Key));
+            CreateChatClient(options.Key, options.ArticleValidationModel));
     }
 
-    private static IChatClient CreateChatClient(string apiKey) =>
+    private static IChatClient CreateChatClient(string apiKey, string model) =>
         new ChatClientBuilder(
                 new global::OpenAI.OpenAIClient(apiKey)
-                    .GetChatClient("gpt-5.1")
+                    .GetChatClient(model)
                     .AsIChatClient())
             .UseFunctionInvocation()
             .Build();

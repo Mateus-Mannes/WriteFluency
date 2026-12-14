@@ -20,7 +20,7 @@ Useful options:
 
 ```bash
 --case valid_noaa_hurricane_outlook
---model gpt-5.4-nano-2026-03-17
+--model gpt-6-luna
 --runs 3
 --report-only
 ```

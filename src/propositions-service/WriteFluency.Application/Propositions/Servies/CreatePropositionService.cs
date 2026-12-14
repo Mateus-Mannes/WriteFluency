@@ -58,7 +58,12 @@ public class CreatePropositionService
         };
 
         var newsResult = await _newsClient.GetNewsAsync(dto.Subject, dto.PublishedOn, quantity, page, cancellationToken);
-        if (newsResult.IsFailed) return CreatePropositionsResult.Empty;
+        if (newsResult.IsFailed)
+        {
+            return newsResult.HasError<NewsQuotaExceededError>()
+                ? CreatePropositionsResult.Empty with { NewsQuotaExceeded = true }
+                : CreatePropositionsResult.Empty;
+        }
 
         var fetchedNews = newsResult.Value
             .OrderByDescending(n => n.PublishedOn)

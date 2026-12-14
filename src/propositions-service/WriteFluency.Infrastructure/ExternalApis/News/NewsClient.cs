@@ -1,5 +1,6 @@
 using FluentResults;
 using System.Globalization;
+using System.Net;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WriteFluency.Extensions;
@@ -66,6 +67,11 @@ public class NewsClient : BaseHttpClientService, INewsClient
 
         if (requestResult.IsFailed)
         {
+            if (requestResult.HasError<HttpResponseError>(error => error.StatusCode == HttpStatusCode.PaymentRequired))
+            {
+                return Result.Fail(new NewsQuotaExceededError());
+            }
+
             var errorMessage = requestResult.Errors.Message();
             _logger.LogError("Error fetching data from news API: {ErrorMessage}", errorMessage);
             return Result.Fail(new Error($"Error when calling news API. {errorMessage}"));

@@ -95,6 +95,24 @@ public class NewsClientTests : InfrastructureTestBase
 
         result.IsFailed.ShouldBe(true);
         result.Errors.ShouldContain(e => e.Message.Contains("Failed to fetch data from /top-stories"));
+        result.HasError<NewsQuotaExceededError>().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GetNewsAsync_ShouldReportDailyQuotaWithoutRetrying_WhenProviderReturnsPaymentRequired()
+    {
+        var attempts = 0;
+        _httpClient = CreateMockHttpClient((request, ct) =>
+        {
+            attempts++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PaymentRequired));
+        });
+
+        var client = GetService<INewsClient>();
+        var result = await client.GetNewsAsync(SubjectEnum.Science, DateTime.UtcNow);
+
+        result.HasError<NewsQuotaExceededError>().ShouldBeTrue();
+        attempts.ShouldBe(1);
     }
 
     [Fact]

@@ -91,7 +91,7 @@ public static class EvaluationRuntime
         options.Enabled = true;
 
         return new OpenAiMistakePatternClassifier(
-            CreateChatClient(openAiOptions.Key),
+            CreateChatClient(openAiOptions.Key, options.Model),
             Options.Create(options),
             NullLogger<OpenAiMistakePatternClassifier>.Instance);
     }
@@ -113,16 +113,17 @@ public static class EvaluationRuntime
         }
 
         return new MistakePatternPhraseSimilarityGrader(
-            CreateChatClient(openAiOptions.Key),
+            CreateChatClient(openAiOptions.Key, options.Model),
             options.Model,
             options.Temperature,
+            options.ReasoningEffort,
             options.MaxComparisonsPerRequest);
     }
 
-    private static IChatClient CreateChatClient(string apiKey) =>
+    private static IChatClient CreateChatClient(string apiKey, string model) =>
         new ChatClientBuilder(
                 new OpenAI.OpenAIClient(apiKey)
-                    .GetChatClient("gpt-5.1")
+                    .GetChatClient(model)
                     .AsIChatClient())
             .UseFunctionInvocation()
             .Build();

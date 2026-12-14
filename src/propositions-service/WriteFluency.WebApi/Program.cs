@@ -111,7 +111,7 @@ builder.Services.AddHttpClient<IUsersSessionClient, UsersSessionClient>((service
 // Using new microsoft AI abstraction
 builder.Services.AddChatClient(services =>
 {
-    return new ChatClientBuilder(new OpenAI.OpenAIClient(openAIOptions.Key).GetChatClient("gpt-5.1").AsIChatClient())
+    return new ChatClientBuilder(new OpenAI.OpenAIClient(openAIOptions.Key).GetChatClient(openAIOptions.ParagraphGenerationModel).AsIChatClient())
         .UseFunctionInvocation()
         // TODO: Add logging and telemetry
         .Build();

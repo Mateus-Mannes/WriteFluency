@@ -127,6 +127,12 @@ public class DailyPropositionGenerator
                     _options.NewsRequestLimit, 
                     cancellationToken);
 
+                if (result.NewsQuotaExceeded)
+                {
+                    _logger.LogWarning("News provider daily request quota reached. Ending generation after {GeneratedCount} propositions", generatedCount);
+                    break;
+                }
+
                 var successCount = result.Propositions.Count;
                 var success = successCount > 0;
 

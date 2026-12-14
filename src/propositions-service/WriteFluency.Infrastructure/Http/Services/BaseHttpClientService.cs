@@ -64,7 +64,11 @@ public abstract class BaseHttpClientService
             if (!response.IsSuccessStatusCode)
             {
                 LogHttpFailure(context, response, attempt, maxAttempts);
-                if (attempt == maxAttempts) return Fail($"Failed to fetch data from {context}: {response.ReasonPhrase}");
+                if (attempt == maxAttempts)
+                {
+                    return Result.Fail(new HttpResponseError(
+                        response.StatusCode, $"Failed to fetch data from {context}: {response.ReasonPhrase}"));
+                }
                 await Task.Delay(1000);
                 return await RequestAsync(context, sendRequest, validator, maxAttempts, attempt + 1, cancellationToken);
             }

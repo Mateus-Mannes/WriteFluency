@@ -39,15 +39,15 @@ Useful overrides:
 
 ```bash
 --case real-smart-apostrophe
---model gpt-5.4-nano-2026-03-17
+--model gpt-6-luna
 --temperature 0.2
 --max-comparisons-per-request 10
---input-usd-per-million-tokens 0.05
---output-usd-per-million-tokens 0.40
+--input-usd-per-million-tokens 0.10
+--output-usd-per-million-tokens 0.50
 ```
 
-The evaluator defaults to `0.05` input USD per million tokens and `0.40` output
-USD per million tokens for the current nano model. Override those flags when
+The evaluator defaults to `0.10` input USD per million tokens and `0.50` output
+USD per million tokens for GPT-6 Luna. Override those flags when
 testing another model or when pricing changes.
 
 Tag scoring is deterministic. Phrase scoring compares the generated phrase with

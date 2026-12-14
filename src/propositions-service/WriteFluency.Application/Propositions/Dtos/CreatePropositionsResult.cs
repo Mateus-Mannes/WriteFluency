@@ -5,5 +5,7 @@ public sealed record CreatePropositionsResult(
     DateTime? OldestFetchedPublishedOn,
     int FetchedCount)
 {
+    public bool NewsQuotaExceeded { get; init; }
+
     public static CreatePropositionsResult Empty { get; } = new(Array.Empty<Proposition>(), null, 0);
 }

@@ -19,10 +19,10 @@ public sealed class AiUsageOptions
     public decimal MonthlyEstimatedCostLimitUsd { get; set; } = 0.50m;
 
     [Range(typeof(decimal), "0", "100000")]
-    public decimal InputUsdPerMillionTokens { get; set; } = 0.05m;
+    public decimal InputUsdPerMillionTokens { get; set; } = 0.10m;
 
     [Range(typeof(decimal), "0", "100000")]
-    public decimal OutputUsdPerMillionTokens { get; set; } = 0.40m;
+    public decimal OutputUsdPerMillionTokens { get; set; } = 0.50m;
 
     public AiUsageLimitPolicy CreateDefaultPolicy() =>
         new(

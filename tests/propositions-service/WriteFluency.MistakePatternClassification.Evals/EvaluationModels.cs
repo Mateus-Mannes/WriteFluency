@@ -288,8 +288,8 @@ public sealed record EvaluationPricing(
     decimal InputUsdPerMillionTokens,
     decimal OutputUsdPerMillionTokens)
 {
-    public const decimal DefaultInputUsdPerMillionTokens = 0.05m;
-    public const decimal DefaultOutputUsdPerMillionTokens = 0.40m;
+    public const decimal DefaultInputUsdPerMillionTokens = 0.10m;
+    public const decimal DefaultOutputUsdPerMillionTokens = 0.50m;
 }
 
 public sealed record EvaluationContextSnippet(

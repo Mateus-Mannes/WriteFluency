@@ -157,6 +157,19 @@ public class DailyPropositionGeneratorCursorTests : ApplicationTestBase
         propositionCount.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task ShouldEndRunAndKeepGeneratedPropositionsWhenNewsQuotaIsExceeded()
+    {
+        _propositionOptions.DailyRequestsLimit = 4;
+        _newsClient.QuotaExceededOnSequence = 1;
+
+        var generatedCount = await GetService<DailyPropositionGenerator>().GenerateDailyPropositionsAsync();
+
+        _newsClient.Calls.Count.ShouldBe(2);
+        generatedCount.ShouldBe(_propositionOptions.NewsRequestLimit);
+        (await _context.Propositions.CountAsync()).ShouldBe(generatedCount);
+    }
+
     private async Task SeedCompetingGenerationLogsAsync((SubjectEnum Subject, ComplexityEnum Complexity) target)
     {
         var generationDate = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -246,6 +259,7 @@ public class DailyPropositionGeneratorCursorTests : ApplicationTestBase
     {
         public List<RecordedNewsRequest> Calls { get; } = [];
         public List<IReadOnlyList<NewsDto>> ReturnedBatches { get; } = [];
+        public int? QuotaExceededOnSequence { get; set; }
         public Func<RecordedNewsRequest, IReadOnlyList<NewsDto>> GetNews { get; set; } =
             request => CreateBatch(request, $"news-{request.Sequence}");
 
@@ -258,6 +272,11 @@ public class DailyPropositionGeneratorCursorTests : ApplicationTestBase
         {
             var request = new RecordedNewsRequest(Calls.Count, subject, publishedBefore, quantity, page);
             Calls.Add(request);
+
+            if (request.Sequence == QuotaExceededOnSequence)
+            {
+                return Task.FromResult(Result.Fail<IEnumerable<NewsDto>>(new NewsQuotaExceededError()));
+            }
 
             var batch = GetNews(request);
             ReturnedBatches.Add(batch);

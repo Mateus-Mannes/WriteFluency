@@ -20,7 +20,7 @@
     <None Include="article-validation-cases.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="../../../src/propositions-service/WriteFluency.NewsWorker/appsettings.json"
+    <None Include="../../../src/propositions-service/appsettings.json"
           Link="appsettings.newsworker.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
